@@ -1,14 +1,16 @@
 import 'server-only';
-// The series a Fusion chart names, read from the Data Hub warehouse on the server. A series is written in the
-// content as a small expression:
-//   fred:UNRATE                    a FRED series as recorded (first releases)
+// The series a Fusion chart names, read from the Data Hub API on the server (the midend's GET /v1/points, at
+// DATAHUB_API_URL, authenticated with MIDEND_SECRET): the site never reads the warehouse tables for these charts.
+// A series is written in the content as a small expression:
+//   fred:UNRATE                    a FRED series as published now (first releases where that is all the hub records)
 //   fred:CPIAUCSL@yoy              ... read as % y/y (also @change, @qoq_ann, @level)
-//   price:SPY                      daily closes of a symbol (any source in the warehouse)
+//   price:SPY                      daily closes of a symbol (the source still recording and most current)
+//   putcall:equity, breadth:SPY    Cboe put/call ratios; % of a fund's members above their 50-week average
 //   fred:FEDFUNDS - fred:CPIAUCSL@yoy   the difference of two series, the second taken as of each date of the first
-// Nothing is filled in: a part that is not recorded makes the whole series "missing", named exactly.
+// The API picks the recording; the transforms and differences are computed here. Nothing is filled in: a part that
+// is not recorded makes the whole series "missing", named exactly.
 
-import { fredSeries, hubValues, transform, type Point, type Transform } from '@/lib/macro';
-import { barsFor } from '@/lib/warehouse';
+import { transform, type Point, type Transform } from '@/lib/macro';
 import { SERIES_PART, seriesOp, seriesParts } from './series-expr';
 
 export type Pt = [number, number];                 // [ms, value], compact for the page payload
@@ -37,22 +39,23 @@ function loadPart(part: string): Promise<Point[]> {
   return pts;
 }
 
+/** One recorded series from the Data Hub API, as [{t, v}] in time order (empty when the hub does not record it). */
+async function fromApi(part: string): Promise<Point[]> {
+  const base = (process.env.DATAHUB_API_URL ?? '').replace(/\/+$/, '');
+  if (!base) throw new Error('DATAHUB_API_URL is not set');
+  const r = await fetch(`${base}/v1/points?parts=${encodeURIComponent(part)}`, {
+    headers: { 'X-Midend-Key': process.env.MIDEND_SECRET ?? '' }, cache: 'no-store',
+  });
+  if (!r.ok) throw new Error(`Data Hub API ${r.status} for ${part}`);
+  const body = await r.json() as { points?: Record<string, { points?: [number, number][] }> };
+  return (body.points?.[part]?.points ?? []).map(([t, v]) => ({ t, v })).filter(p => Number.isFinite(p.t) && Number.isFinite(p.v));
+}
+
 async function readPart(part: string): Promise<Point[]> {
   const m = part.match(PART);
   if (!m) return [];
   const [, kind, id, as] = m;
-  if (kind === 'fred') {
-    const pts = await fredSeries(id);
-    return as ? transform(pts, as as Transform) : pts;
-  }
-  if (kind === 'putcall' || kind === 'breadth') {
-    const pts = kind === 'putcall'
-      ? await hubValues('cboe', 'putcall', { ratio: id.toLowerCase() })
-      : await hubValues('yahoo', 'breadth.above_ma', { index: id.toUpperCase(), weeks: 50 });
-    return as ? transform(pts, as as Transform) : pts;
-  }
-  const { bars } = await barsFor(id.toUpperCase(), 'D');
-  const pts = bars.map(b => ({ t: b.t, v: b.c })).filter(p => Number.isFinite(p.v));
+  const pts = await fromApi(`${kind}:${id}`);
   return as ? transform(pts, as as Transform) : pts;
 }
 

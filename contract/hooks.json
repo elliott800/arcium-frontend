@@ -115,7 +115,8 @@
    "ARCADE_ORIGIN",
    "BROKERHUB_ORIGIN",
    "SERVICES_API_URL",
-   "MIDEND_SECRET"
+   "MIDEND_SECRET",
+   "DATAHUB_API_URL"
   ],
   "site_only": [
    "NODE_ENV",
