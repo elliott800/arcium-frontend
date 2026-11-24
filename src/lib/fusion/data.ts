@@ -46,7 +46,7 @@ export async function dataFor(pages: { body: string; file: string; controls?: Fu
       const got = await readings('US');
       out.macro = { country: 'US', readings: Object.fromEntries((got ?? []).map(r => [r.id, r])), error: null };
     } catch {
-      out.macro = { country: 'US', readings: {}, error: 'The Data Hub warehouse could not be read on this server.' };
+      out.macro = { country: 'US', readings: {}, error: 'The Data Hub API could not be reached from this server.' };
     }
   }
 

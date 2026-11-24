@@ -1,10 +1,10 @@
-// Macro factors per country, read from the Data Hub warehouse (the wh_* tables in this database).
+// Macro factors per country, read from the Data Hub API (src/lib/datahubApi.ts; never the warehouse tables).
 // Every country uses the same indicator list, so searching one country reads like searching any
 // other; where a country has no series recorded for an indicator, it gets a recommended data plug
-// (the source API and the series to add in the Data Hub). Values are FRED first releases, indexed
-// by the period they describe (the warehouse also keeps when each was published).
+// (the source API and the series to add in the Data Hub). Values are FRED as published now (first
+// releases where that is all the hub records), indexed by the period they describe.
 
-import { getDb } from '@/lib/db';
+import { apiPoints } from '@/lib/datahubApi';
 
 export type Transform = 'level' | 'yoy' | 'change' | 'qoq_ann';
 export interface Plug { connection: string; key: string; params: Record<string, string>; note?: string }
@@ -83,62 +83,6 @@ export const groups = () => [...GROUPS];
 
 export interface Point { t: number; v: number }   // t: the period described, ms since epoch
 
-/** Any Data Hub value series stored as `value` + `period` fields (Cboe put/call, breadth ...): one point per period.
- *  `params` are matched exactly against the recording job's params. */
-export async function hubValues(connection: string, key: string, params: Record<string, string | number>): Promise<Point[]> {
-  const where = Object.keys(params).map(k => `h.params->>'${k.replace(/[^a-z_]/gi, '')}' = ?`).join(' AND ');
-  const rows = await getDb().prepare(`
-    SELECT p.value AS period, v.value AS value
-    FROM wh_hooks h
-    JOIN wh_series sv ON sv.hook_id = h.hook_id AND sv.field = 'value'
-    JOIN wh_series sp ON sp.hook_id = h.hook_id AND sp.field = 'period'
-    JOIN wh_values v ON v.series_id = sv.series_id
-    JOIN wh_values p ON p.series_id = sp.series_id AND p.ts = v.ts
-    WHERE h.connection_name = ? AND h.key = ? AND ${where} AND v.value IS NOT NULL
-    ORDER BY p.value`).all(connection, key, ...Object.values(params).map(String)) as { period: number | string; value: number | string }[];
-  const out: Point[] = [];
-  for (const r of rows) {
-    const t = Number(r.period) * 1000, v = Number(r.value);
-    if (!Number.isFinite(t) || !Number.isFinite(v)) continue;
-    if (out.length && out[out.length - 1].t === t) out[out.length - 1].v = v; else out.push({ t, v });
-  }
-  return out;
-}
-
-/** A FRED series from the warehouse, one point per period, as FRED publishes it now (the Data Hub's 'latest'
- *  recording: revised values, the Discord hub's method, so year-on-year matches FRED's own charts). Falls back to the
- *  first-release values ('series') for a series the hub doesn't record that way yet. */
-export async function fredSeries(seriesId: string): Promise<Point[]> {
-  const latest = await getDb().prepare(`
-    SELECT v.ts, v.value FROM wh_hooks h
-    JOIN wh_series s ON s.hook_id = h.hook_id AND s.field = 'value'
-    JOIN wh_values v ON v.series_id = s.series_id
-    WHERE h.connection_name = 'fred' AND h.key = 'latest' AND h.params->>'series_id' = ? AND v.value IS NOT NULL
-    ORDER BY v.ts`).all(seriesId) as { ts: Date | string; value: number | string }[];
-  if (latest.length) return latest.map(r => ({ t: new Date(r.ts).getTime(), v: Number(r.value) })).filter(p => Number.isFinite(p.v));
-  return fredFirstReleases(seriesId);
-}
-
-/** A FRED series' first releases: one point per period, the value as first published (point-in-time work). */
-export async function fredFirstReleases(seriesId: string): Promise<Point[]> {
-  const rows = await getDb().prepare(`
-    SELECT p.value AS period, v.value AS value
-    FROM wh_hooks h
-    JOIN wh_series sv ON sv.hook_id = h.hook_id AND sv.field = 'value'
-    JOIN wh_series sp ON sp.hook_id = h.hook_id AND sp.field = 'period'
-    JOIN wh_values v ON v.series_id = sv.series_id
-    JOIN wh_values p ON p.series_id = sp.series_id AND p.ts = v.ts
-    WHERE h.connection_name = 'fred' AND h.key = 'series' AND h.params->>'series_id' = ? AND v.value IS NOT NULL
-    ORDER BY p.value`).all(seriesId) as { period: number | string; value: number | string }[];
-  const out: Point[] = [];
-  for (const r of rows) {
-    const t = Number(r.period) * 1000, v = Number(r.value);
-    if (!Number.isFinite(t) || !Number.isFinite(v)) continue;
-    if (out.length && out[out.length - 1].t === t) out[out.length - 1].v = v; else out.push({ t, v });
-  }
-  return out;
-}
-
 const YEAR = 365.25 * 86400000;
 
 /** The series as the indicator is read: year-on-year %, change, annualised quarterly %, or level. */
@@ -167,13 +111,16 @@ export interface Reading {
 export async function readings(country: string): Promise<Reading[] | null> {
   const list = indicatorsFor(country);
   if (!list) return null;
-  return Promise.all(list.map(async ind => {
+  const part = (ind: Indicator) => (ind.source?.connection === 'fred' ? `fred:${ind.source.params.series_id}` : null);
+  const series = await apiPoints(list.map(part).filter((x): x is string => !!x));   // one request for every indicator
+  return list.map(ind => {
     const base = { id: ind.id, name: ind.name, group: ind.group, units: ind.units, transform: ind.transform,
                    decimals: ind.decimals, better: ind.better, plug: ind.source };
     if (!ind.source) return { ...base, status: 'no_source' as const };
-    const pts = ind.source.connection === 'fred' ? transform(await fredSeries(ind.source.params.series_id), ind.transform) : [];
+    const key = part(ind);
+    const pts = key ? transform(series[key] ?? [], ind.transform) : [];
     if (!pts.length) return { ...base, status: 'missing' as const };
     return { ...base, status: 'ok' as const, latest: pts[pts.length - 1], previous: pts[pts.length - 2],
              spark: pts.slice(-24).map(p => p.v) };
-  }));
+  });
 }

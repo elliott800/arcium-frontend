@@ -10,6 +10,7 @@ import 'server-only';
 // The API picks the recording; the transforms and differences are computed here. Nothing is filled in: a part that
 // is not recorded makes the whole series "missing", named exactly.
 
+import { apiPoints } from '@/lib/datahubApi';
 import { transform, type Point, type Transform } from '@/lib/macro';
 import { SERIES_PART, seriesOp, seriesParts } from './series-expr';
 
@@ -39,23 +40,12 @@ function loadPart(part: string): Promise<Point[]> {
   return pts;
 }
 
-/** One recorded series from the Data Hub API, as [{t, v}] in time order (empty when the hub does not record it). */
-async function fromApi(part: string): Promise<Point[]> {
-  const base = (process.env.DATAHUB_API_URL ?? '').replace(/\/+$/, '');
-  if (!base) throw new Error('DATAHUB_API_URL is not set');
-  const r = await fetch(`${base}/v1/points?parts=${encodeURIComponent(part)}`, {
-    headers: { 'X-Midend-Key': process.env.MIDEND_SECRET ?? '' }, cache: 'no-store',
-  });
-  if (!r.ok) throw new Error(`Data Hub API ${r.status} for ${part}`);
-  const body = await r.json() as { points?: Record<string, { points?: [number, number][] }> };
-  return (body.points?.[part]?.points ?? []).map(([t, v]) => ({ t, v })).filter(p => Number.isFinite(p.t) && Number.isFinite(p.v));
-}
-
 async function readPart(part: string): Promise<Point[]> {
   const m = part.match(PART);
   if (!m) return [];
   const [, kind, id, as] = m;
-  const pts = await fromApi(`${kind}:${id}`);
+  const key = `${kind}:${id}`;
+  const pts = (await apiPoints([key]))[key] ?? [];
   return as ? transform(pts, as as Transform) : pts;
 }
 
