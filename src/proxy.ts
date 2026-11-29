@@ -54,7 +54,7 @@ async function datahubHost(req: NextRequest): Promise<NextResponse | null> {
   if (path !== '/') return NextResponse.redirect(`${APP_ORIGIN}${path}${search}`, 307);
   const user = await userFromToken(req.cookies.get(SESSION_COOKIE)?.value);
   if (!user) return NextResponse.redirect(new URL(`/hub-signin?next=${encodeURIComponent('/' + search)}`, req.url), 307);
-  if (user.role !== 'admin') return NextResponse.redirect(`${APP_ORIGIN}/workspace`, 307);
+  if (user.role !== 'admin') return NextResponse.redirect(`${APP_ORIGIN}/hq`, 307);
   return NextResponse.rewrite(new URL('/datahub' + search, req.url));
 }
 
@@ -74,7 +74,7 @@ async function brokerhubHost(req: NextRequest): Promise<NextResponse | null> {
   if (path !== '/') return NextResponse.redirect(`${APP_ORIGIN}${path}${search}`, 307);
   const user = await userFromToken(req.cookies.get(SESSION_COOKIE)?.value);
   if (!user) return NextResponse.redirect(new URL(`/hub-signin?next=${encodeURIComponent('/' + search)}`, req.url), 307);
-  if (user.role !== 'admin') return NextResponse.redirect(`${APP_ORIGIN}/workspace`, 307);
+  if (user.role !== 'admin') return NextResponse.redirect(`${APP_ORIGIN}/hq`, 307);
   return NextResponse.rewrite(new URL('/brokerhub' + search, req.url));
 }
 
@@ -120,10 +120,20 @@ function comingSoon(req: NextRequest): NextResponse {
   return NextResponse.rewrite(new URL('/coming-soon.html', req.url));
 }
 
+// The old frontend's pages on the app's host are off too: /workspace (other services link to it) goes to the new
+// workspace, /hq; the rest show the coming-soon page. Their code is kept. (/portal, /fusion, /control and /watchlists
+// are redirected to /w/... by next.config.ts first, so they land here as /w.)
+const OLD_PAGES = ['/w', '/home', '/download', '/brokerhub'];
+const isOldPage = (path: string) => OLD_PAGES.some(p => path === p || path.startsWith(p + '/'));
+
 export async function proxy(req: NextRequest) {
   const path = req.nextUrl.pathname;
   const host = req.headers.get('host');
   if (OFF(host)) return comingSoon(req);
+  if (!isDatahubHost(host) && !isBrokerhubHost(host)) {
+    if (path === '/workspace' || path.startsWith('/workspace/')) return NextResponse.redirect(new URL('/hq', req.url), 307);
+    if (isOldPage(path)) return NextResponse.rewrite(new URL('/coming-soon.html', req.url));
+  }
   if (isServicesHost(host)) return servicesHost(req, false);
   if (isArcadeHost(host)) return servicesHost(req, true);
   if (isDatahubHost(host) || isBrokerhubHost(host)) {

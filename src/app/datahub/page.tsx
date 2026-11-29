@@ -15,6 +15,6 @@ export const dynamic = 'force-dynamic';
 export default async function DataHubPage() {
   const user = await userFromToken((await cookies()).get(SESSION_COOKIE)?.value);
   if (!user) redirect('/?next=%2Fdatahub');
-  if (user.role !== 'admin') redirect('/w');
+  if (user.role !== 'admin') redirect('/hq');
   return <DataHubModule />;
 }
