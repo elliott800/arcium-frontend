@@ -35,6 +35,8 @@ const REFRESH_MS = 5 * 60_000;
 
 const fmt = (v: number | undefined | null, d = 2) =>
   v === undefined || v === null || !Number.isFinite(v) ? '–' : v.toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d });
+// a line the catalog names by its expression (fred:DGS2, price:TLT / price:DBC): its series ids
+const label = (name: string) => (/^[a-z]+:/.test(name) ? name.replace(/[a-z]+:/g, '').replace(/@yoy/g, ' y/y').replace(/@\w+/g, '') : name);
 const day = (t: number) => new Date(t).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
 
 function Spark({ values }: { values: number[] }) {
@@ -58,7 +60,7 @@ function LineChart({ lines }: { lines: Line[] }) {
     return { t0, t1: t1 === t0 ? t0 + 1 : t1, lo: lo - pad, hi: hi + pad };
   }, [drawn]);
   if (!box) return <p className={m.muted}>No data in this window.</p>;
-  const W = 600, H = 180, L = 44, R = 8, T = 8, B = 20;
+  const W = 600, H = 200, L = 58, R = 8, T = 10, B = 24;
   const x = (t: number) => L + ((t - box.t0) / (box.t1 - box.t0)) * (W - L - R);
   const y = (v: number) => T + (1 - (v - box.lo) / (box.hi - box.lo)) * (H - T - B);
   const ticks = [box.lo, (box.lo + box.hi) / 2, box.hi];
@@ -75,7 +77,7 @@ function LineChart({ lines }: { lines: Line[] }) {
         role="img" aria-label={drawn.map(l => l.name).join(', ')}>
         {ticks.map((v, i) => (
           <g key={i}><line x1={L} x2={W - R} y1={y(v)} y2={y(v)} className={m.grid} />
-            <text x={L - 4} y={y(v) + 4} textAnchor="end" className={m.axis}>{fmt(v, Math.abs(box.hi - box.lo) < 10 ? 2 : 0)}</text></g>
+            <text x={L - 6} y={y(v) + 5} textAnchor="end" className={m.axis}>{fmt(v, Math.abs(box.hi - box.lo) < 10 ? 2 : 0)}</text></g>
         ))}
         {box.lo < 0 && box.hi > 0 && <line x1={L} x2={W - R} y1={y(0)} y2={y(0)} className={m.zero} />}
         <text x={L} y={H - 4} className={m.axis}>{new Date(box.t0).getFullYear()}</text>
@@ -90,7 +92,7 @@ function LineChart({ lines }: { lines: Line[] }) {
         {drawn.map((l, i) => {
           const p = hover !== null ? near(l.points!, hover) : l.points![l.points!.length - 1];
           return (
-            <span key={l.name}><i style={{ background: COLORS[i % COLORS.length] }} />{l.name}
+            <span key={l.name}><i style={{ background: COLORS[i % COLORS.length] }} />{label(l.name)}
               <b>{fmt(p[1])}{l.units && !/^[a-z]/i.test(l.units) ? l.units : l.units ? ` ${l.units}` : ''}</b>
               <small>{day(p[0])}</small></span>
           );

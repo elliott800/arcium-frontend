@@ -53,7 +53,7 @@
 .grid { stroke: #eef1f4; }
 .zero { stroke: #b8c0ca; stroke-dasharray: 3 3; }
 .cursor { stroke: #9aa5b3; stroke-width: 1; }
-.axis { fill: #6b7685; font-size: 10px; }
+.axis { fill: #6b7685; font-size: 15px; }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; }
 .legend span { display: inline-flex; align-items: center; gap: 5px; }
 .legend i { width: 10px; height: 3px; border-radius: 2px; }
