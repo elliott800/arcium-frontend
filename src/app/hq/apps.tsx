@@ -106,9 +106,14 @@ const SERVICES: AppDef[] = [
   ] as const).map(([id, title, what]) => ({ id, title, summary: what, Body: placeholder(title, what) })),
 ];
 
+// The control panel: at most two in a workspace, one docked as the nav (CONTROL) and one floating as a modal
+// (CONTROL_MODAL, opened by the control panel button while the nav is in focus; it never docks).
 export const CONTROL = 'control';
+export const CONTROL_MODAL = 'control-modal';
+export const isControl = (id: string) => id === CONTROL || id === CONTROL_MODAL;
 export const APPS: AppDef[] = [
   { id: CONTROL, title: 'Control panel', summary: 'Open app windows, choose a layout, lock the layout.' },
+  { id: CONTROL_MODAL, title: 'Control panel', summary: 'The control panel as a modal, beside the nav.' },
   { id: 'welcome', title: 'Welcome', summary: 'Arcium’s welcome and how the workspace works.', Body: Welcome },
   ...SERVICES,
   { id: 'notes', title: 'Notes', summary: 'A scratch pad kept in this browser.', Body: Notes },

@@ -15,7 +15,7 @@
 // Signing in lands on /hq?start=1, which opens the default workspace. Everything is saved to the user's preferences.
 
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
-import { APPS, CONTROL, appTitle } from './apps';
+import { APPS, CONTROL, CONTROL_MODAL, appTitle, isControl } from './apps';
 import {
   HOME, PRESETS, applyPreset, blankSpace, dock, float, homeSpace, isLocked, readPrefs, removeView, takeOut,
   updateNode, viewOf, type Node, type Prefs, type Side, type Space, type Split, type View, type Zone,
@@ -97,10 +97,33 @@ export default function Workspace({ name, initial }: { name: string; initial: un
     if (sp.floating.some(f => f.app === app)) update(sp => ({ ...sp, floating: [...sp.floating.filter(f => f.app !== app), sp.floating.find(f => f.app === app)!] }));
     else floatApp(app);
   };
+  // ── the control panel as a nav: alone in a panel at an edge of the workspace (a child of the top split, first or
+  // last). Its arrow hides it to a strip and shows it again; the arrow points the way it will go.
+  const navSide = (): Side | null => {
+    const r = sp.root;
+    if (r.kind !== 'split') return null;
+    const i = r.children.findIndex(c => c.kind === 'view' && c.tabs.length === 1 && c.tabs[0] === CONTROL);
+    if (i < 0 || (i !== 0 && i !== r.children.length - 1)) return null;
+    return r.dir === 'row' ? (i === 0 ? 'w' : 'e') : (i === 0 ? 'n' : 's');
+  };
+  const nav = navSide();
+  const isNav = (v: View) => !!nav && v.tabs.length === 1 && v.tabs[0] === CONTROL;
+  /** The control panel button. With a nav: the first click goes to the nav (showing it if hidden); clicked again
+   *  while the nav is in focus, it opens the modal control panel (or brings it to the front): two at most. Without
+   *  a nav it never makes a second one: it goes to the control panel there is, or opens one floating. */
   const toggleControl = () => {
     const v = viewOf(sp, CONTROL);
-    if (v) { activate(v, CONTROL); setFocus(v.id); return; }
-    if (sp.floating.some(f => f.app === CONTROL)) closeApp(CONTROL); else floatApp(CONTROL);
+    if (v && nav) {
+      if (sp.navHidden || focus !== v.id) {
+        if (sp.navHidden) update(sp => ({ ...sp, navHidden: false }));
+        activate(v, CONTROL); setFocus(v.id);
+        return;
+      }
+      openApp(CONTROL_MODAL);
+      return;
+    }
+    if (!v && !sp.floating.some(f => f.app === CONTROL) && sp.floating.some(f => f.app === CONTROL_MODAL)) { openApp(CONTROL_MODAL); return; }
+    openApp(CONTROL);
   };
 
   // ── dragging: a floating window by its title, or a tab out of its view (it floats, then follows) ──
@@ -115,6 +138,7 @@ export default function Workspace({ name, initial }: { name: string; initial: un
     if (!t) return null;
     if (t.key.startsWith('root|')) return t.key;
     const [id, part] = t.key.split('|');
+    if (nav && viewOf(spRef.current, CONTROL)?.id === id) return null;   // the nav holds the control panel only
     if (part === 'view') {
       const fx = (x - t.r.left) / t.r.width, fy = (y - t.r.top) / t.r.height;
       const near = ([['w', fx], ['e', 1 - fx], ['n', fy], ['s', 1 - fy]] as [Side, number][]).sort((a, b) => a[1] - b[1])[0];
@@ -129,12 +153,12 @@ export default function Workspace({ name, initial }: { name: string; initial: un
       const x = Math.max(-200, Math.min(st.width - 80, ev.clientX - st.left - offX));
       const y = Math.max(0, Math.min(st.height - 30, ev.clientY - st.top - offY));
       update(sp => ({ ...sp, floating: sp.floating.map(f => f.app === app ? { ...f, x, y } : f) }));
-      setDrag({ app, over: spRef.current.locked ? null : hit(ev.clientX, ev.clientY) });
+      setDrag({ app, over: spRef.current.locked || app === CONTROL_MODAL ? null : hit(ev.clientX, ev.clientY) });
     };
     const up = (ev: PointerEvent) => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
-      const key = spRef.current.locked ? null : hit(ev.clientX, ev.clientY);
+      const key = spRef.current.locked || app === CONTROL_MODAL ? null : hit(ev.clientX, ev.clientY);
       setDrag(null);
       if (key) {
         const [where, zone] = key.split('|');
@@ -242,7 +266,7 @@ export default function Workspace({ name, initial }: { name: string; initial: un
 
   // ── what an app window shows ──
   const body = (app: string) => {
-    if (app !== CONTROL) { const B = APPS.find(a => a.id === app)?.Body; return B ? <B /> : null; }
+    if (!isControl(app)) { const B = APPS.find(a => a.id === app)?.Body; return B ? <B /> : null; }
     return (
       // its shape picks the arrangement (hq.module.css, container queries): a wide, short strip (docked along the top or
       // bottom) is one row that scrolls sideways; anything else (docked left or right, floating) a list that scrolls down
@@ -250,7 +274,7 @@ export default function Workspace({ name, initial }: { name: string; initial: un
         <section className={s.cpGroup}>
         <h3>App windows</h3>
         <ul className={s.cpApps}>
-          {APPS.filter(a => a.id !== CONTROL).map(a => {
+          {APPS.filter(a => !isControl(a.id)).map(a => {
             const v = viewOf(sp, a.id), floating = sp.floating.some(f => f.app === a.id);
             const state = v ? (v.locked ? 'locked in the grid' : 'in the grid') : floating ? 'floating' : '';
             return (
@@ -295,6 +319,15 @@ export default function Workspace({ name, initial }: { name: string; initial: un
   };
 
   // ── the grid ──
+  const ARROW: Record<Side, [string, string]> = { w: ['◀', '▶'], e: ['▶', '◀'], n: ['▲', '▼'], s: ['▼', '▲'] };   // [hide, show]
+  const toggleNav = () => update(sp => ({ ...sp, navHidden: !sp.navHidden }));
+  const navArrow = (side: Side, hidden: boolean) => (
+    <button type="button" className={`${s.icon} ${s.navArrow}`} onClick={toggleNav} aria-expanded={!hidden}
+      title={hidden ? 'Show the control panel' : 'Hide the control panel'} aria-label={hidden ? 'Show the control panel' : 'Hide the control panel'}>
+      {ARROW[side][hidden ? 1 : 0]}
+    </button>
+  );
+
   const renderView = (v: View) => {
     const on = v.active ?? v.tabs[0];
     const free = !v.locked && !sp.locked;
@@ -318,6 +351,7 @@ export default function Workspace({ name, initial }: { name: string; initial: un
             onClick={() => update(sp => updateNode(sp, v.id, n => n.kind === 'view' ? { ...n, locked: !n.locked } : n))}>
             <LockIcon on={v.locked} />
           </button>
+          {isNav(v) && navArrow(nav!, false)}
           {free && !v.tabs.length && sp.root.id !== v.id && (
             <button type="button" className={s.icon} title="Close this view" aria-label="Close this view" onClick={() => update(sp => removeView(sp, v.id))}>×</button>
           )}
@@ -329,12 +363,12 @@ export default function Workspace({ name, initial }: { name: string; initial: un
               <select aria-label="Open an app window in this view" value="" disabled={sp.locked}
                 onChange={e => { const app = e.target.value; if (app) update(sp => dock(sp, app, v.id, 'c')); }}>
                 <option value="">Open an app window…</option>
-                {APPS.filter(a => !isLocked(sp, a.id)).map(a => <option key={a.id} value={a.id}>{a.title}</option>)}
+                {APPS.filter(a => a.id !== CONTROL_MODAL && !isLocked(sp, a.id)).map(a => <option key={a.id} value={a.id}>{a.title}</option>)}
               </select>
             </div>
           )}
         </div>
-        {drag && !sp.locked && zones(v)}
+        {drag && !sp.locked && drag.app !== CONTROL_MODAL && !isNav(v) && zones(v)}
         {preview(drag?.over, v.id)}
       </section>
     );
@@ -347,7 +381,11 @@ export default function Workspace({ name, initial }: { name: string; initial: un
             <div className={`${s.gap}${sp.locked ? ` ${s.gapLocked}` : ''}`} role="separator"
               aria-orientation={n.dir === 'row' ? 'vertical' : 'horizontal'} onPointerDown={e => gapDown(n, i - 1, e)} />
           )}
-          <div className={s.cell} style={{ flex: `${n.sizes[i]} 1 0` }}>{renderNode(c)}</div>
+          {nav && sp.navHidden && n === sp.root && c.kind === 'view' && c.tabs.length === 1 && c.tabs[0] === CONTROL ? (
+            <div className={`${s.cell} ${s.navStrip} ${n.dir === 'row' ? s.navStripCol : s.navStripRow}`} aria-label="Control panel (hidden)">
+              {navArrow(nav, true)}
+            </div>
+          ) : <div className={s.cell} style={{ flex: `${n.sizes[i]} 1 0` }}>{renderNode(c)}</div>}
         </Fragment>
       ))}
     </div>
@@ -387,7 +425,7 @@ export default function Workspace({ name, initial }: { name: string; initial: un
           )}
         </div>
         <button type="button" className={s.controlBtn} title="Control panel" aria-label="Control panel"
-          aria-pressed={sp.floating.some(f => f.app === CONTROL) || !!viewOf(sp, CONTROL)} onClick={toggleControl}><ControlIcon /></button>
+          aria-pressed={sp.floating.some(f => isControl(f.app)) || !!viewOf(sp, CONTROL)} onClick={toggleControl}><ControlIcon /></button>
         <span className={s.grow} />
         <div className={s.who}>
           <span className={s.avatar} aria-hidden="true">{name.slice(0, 1).toUpperCase()}</span>
@@ -400,7 +438,7 @@ export default function Workspace({ name, initial }: { name: string; initial: un
       <div className={s.stage} ref={stage} onPointerDown={() => setMenu(false)}>
         <div className={s.grid}>{renderNode(sp.root)}</div>
 
-        {drag && !sp.locked && SIDES.map(z => (
+        {drag && !sp.locked && drag.app === CONTROL && SIDES.map(z => (   /* only the control panel docks as a nav */
           <div key={z} ref={target(`root|${z}`)} aria-hidden="true" data-edge={z}
             className={`${s.edge} ${s[`edge_${z}`]}${drag.over === `root|${z}` ? ` ${s.edgeOn}` : ''}`}>
             {drag.over === `root|${z}` && EDGE[z]}</div>
@@ -410,7 +448,7 @@ export default function Workspace({ name, initial }: { name: string; initial: un
         {sp.floating.map((f, i) => (
           <div key={f.app} role="dialog" aria-label={appTitle(f.app)}
             className={`${s.float}${drag?.app === f.app ? ` ${s.dragging}` : ''}`}
-            style={{ left: f.x, top: f.y, width: f.w, height: f.h, zIndex: f.app === CONTROL ? 100 : 20 + i }}
+            style={{ left: f.x, top: f.y, width: f.w, height: f.h, zIndex: isControl(f.app) ? 100 + i : 20 + i }}
             onPointerUp={e => resized(f.app, e.currentTarget)}>
             <div className={s.floatHead} onPointerDown={e => titleDown(f.app, e)}>
               <strong>{appTitle(f.app)}</strong>

@@ -3,7 +3,7 @@
 // preferences (key `hq`) as Prefs: every workspace by name, the one in use, and the one signing in opens. A workspace's
 // arrangement is kept as it changes; `saved` holds the layout its Save layout button last saved, to revert to.
 
-import { CONTROL, isApp } from './apps';
+import { CONTROL, isApp, isControl } from './apps';
 
 // ── types ──
 export type Side = 'n' | 's' | 'e' | 'w';
@@ -12,7 +12,8 @@ export interface View { kind: 'view'; id: string; tabs: string[]; active: string
 export interface Split { kind: 'split'; id: string; dir: 'row' | 'col'; sizes: number[]; children: Node[] }
 export type Node = View | Split;
 export interface Floating { app: string; x: number; y: number; w: number; h: number }
-export interface Space { root: Node; floating: Floating[]; locked: boolean }
+// navHidden: the control panel, docked as a nav (alone in a panel at an edge of the workspace), is hidden to a strip
+export interface Space { root: Node; floating: Floating[]; locked: boolean; navHidden?: boolean }
 export interface Prefs { v: 2; home: number; current: string; default: string; spaces: Record<string, Space>; saved: Record<string, Space> }
 
 export const HOME = 'Home';
@@ -79,7 +80,7 @@ export function takeOut(sp: Space, app: string, keep?: string): Space {
 
 export function float(sp: Space, app: string, at: { x: number; y: number; w?: number; h?: number }): Space {
   const o = takeOut(sp, app);
-  const size = app === 'control' ? { w: 500, h: 460 } : { w: 380, h: 300 };
+  const size = isControl(app) ? { w: 500, h: 460 } : { w: 380, h: 300 };
   return { ...o, floating: [...o.floating, { app, x: at.x, y: at.y, w: at.w ?? size.w, h: at.h ?? size.h }] };
 }
 
@@ -155,7 +156,7 @@ function readSpace(x: unknown): Space | null {
   const floating = (Array.isArray(o.floating) ? o.floating : []).map(obj)
     .filter(f => isApp(f.app) && !seen.has(f.app as string) && !!seen.add(f.app as string))
     .map(f => ({ app: f.app as string, x: num(f.x, 60), y: num(f.y, 40), w: Math.max(220, num(f.w, 380)), h: Math.max(140, num(f.h, 300)) }));
-  return { root, floating, locked: o.locked === true };
+  return { root, floating, locked: o.locked === true, navHidden: o.navHidden === true };
 }
 
 export function readPrefs(v: unknown): Prefs {
