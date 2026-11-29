@@ -373,7 +373,11 @@ export default function Workspace({ name, initial }: { name: string; initial: un
       </section>
     );
   };
-  const renderNode = (n: Node): React.ReactNode => n.kind === 'view' ? renderView(n) : (
+  const hiddenNav = (n: Split, c: Node) => !!nav && !!sp.navHidden && n === sp.root && c.kind === 'view' && isNav(c);
+  const renderNode = (n: Node): React.ReactNode => n.kind === 'view' ? renderView(n) : (() => {
+    // a hidden nav gives its share to the others: their sizes are scaled up to fill the split
+    const rest = n.children.reduce((t, c, i) => t + (hiddenNav(n, c) ? 0 : n.sizes[i]), 0) || 1;
+    return (
     <div className={`${s.split} ${n.dir === 'row' ? s.splitRow : s.splitCol}`}>
       {n.children.map((c, i) => (
         <Fragment key={c.id}>
@@ -381,15 +385,16 @@ export default function Workspace({ name, initial }: { name: string; initial: un
             <div className={`${s.gap}${sp.locked ? ` ${s.gapLocked}` : ''}`} role="separator"
               aria-orientation={n.dir === 'row' ? 'vertical' : 'horizontal'} onPointerDown={e => gapDown(n, i - 1, e)} />
           )}
-          {nav && sp.navHidden && n === sp.root && c.kind === 'view' && c.tabs.length === 1 && c.tabs[0] === CONTROL ? (
+          {hiddenNav(n, c) ? (
             <div className={`${s.cell} ${s.navStrip} ${n.dir === 'row' ? s.navStripCol : s.navStripRow}`} aria-label="Control panel (hidden)">
-              {navArrow(nav, true)}
+              {navArrow(nav!, true)}
             </div>
-          ) : <div className={s.cell} style={{ flex: `${n.sizes[i]} 1 0` }}>{renderNode(c)}</div>}
+          ) : <div className={s.cell} style={{ flex: `${n.sizes[i] / rest} 1 0` }}>{renderNode(c)}</div>}
         </Fragment>
       ))}
     </div>
-  );
+    );
+  })();
 
   return (
     <div className={s.frame}>
