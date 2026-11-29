@@ -18,7 +18,7 @@ import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { APPS, CONTROL, appTitle } from './apps';
 import {
   HOME, PRESETS, applyPreset, blankSpace, dock, float, homeSpace, isLocked, readPrefs, removeView, takeOut,
-  updateNode, viewOf, views, type Node, type Prefs, type Side, type Space, type Split, type View, type Zone,
+  updateNode, viewOf, type Node, type Prefs, type Side, type Space, type Split, type View, type Zone,
 } from './model';
 import { SignOut } from './SignOut';
 import s from './hq.module.css';
@@ -106,7 +106,7 @@ export default function Workspace({ name, initial }: { name: string; initial: un
   // ── dragging: a floating window by its title, or a tab out of its view (it floats, then follows) ──
   // Targets: 'root|<side>' (the workspace's edge bands), '<view>|bar' (a view's tab bar) and '<view>|view' (the whole
   // view). The result is '<view or root>|<zone>': the bar or a view's middle is 'c' (a tab), the outer quarter
-  // nearest a side is that side (a split). A locked view takes no new tabs.
+  // nearest a side is that side (a split). A locked view takes new tabs too: its lock keeps what is in it there.
   const hit = (x: number, y: number): string | null => {
     const all = [...targets.current].map(([key, el]) => ({ key, r: el.getBoundingClientRect() }))
       .filter(({ r }) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom);
@@ -115,13 +115,12 @@ export default function Workspace({ name, initial }: { name: string; initial: un
     if (!t) return null;
     if (t.key.startsWith('root|')) return t.key;
     const [id, part] = t.key.split('|');
-    const locked = !!views(spRef.current.root).find(v => v.id === id)?.locked;
     if (part === 'view') {
       const fx = (x - t.r.left) / t.r.width, fy = (y - t.r.top) / t.r.height;
       const near = ([['w', fx], ['e', 1 - fx], ['n', fy], ['s', 1 - fy]] as [Side, number][]).sort((a, b) => a[1] - b[1])[0];
       if (near[1] < 0.25) return `${id}|${near[0]}`;
     }
-    return locked ? null : `${id}|c`;
+    return `${id}|c`;
   };
   const follow = (app: string, offX: number, offY: number) => {
     const st = stage.current!.getBoundingClientRect();
@@ -260,7 +259,7 @@ export default function Workspace({ name, initial }: { name: string; initial: un
     const over = drag?.over?.startsWith(`${v.id}|`) ? drag.over.split('|')[1] as Zone : null;
     return (
       <div className={`${s.zones}${over ? ` ${s.zonesOn}` : ''}`} aria-hidden="true">
-        {(['n', 's', 'w', 'e', 'c'] as Zone[]).filter(z => z !== 'c' || !v.locked).map(z => (
+        {(['n', 's', 'w', 'e', 'c'] as Zone[]).map(z => (
           <div key={z} data-zone={z} className={`${s.dz} ${s[`dz_${z}`]}${over === z ? ` ${s.dzOn}` : ''}`}>{over === z && DROP[z]}</div>
         ))}
       </div>
@@ -299,7 +298,7 @@ export default function Workspace({ name, initial }: { name: string; initial: un
           {on ? body(on) : (
             <div className={s.empty}>
               <p>An empty view. Drag a window or a tab here, or open one:</p>
-              <select aria-label="Open an app window in this view" value="" disabled={v.locked || sp.locked}
+              <select aria-label="Open an app window in this view" value="" disabled={sp.locked}
                 onChange={e => { const app = e.target.value; if (app) update(sp => dock(sp, app, v.id, 'c')); }}>
                 <option value="">Open an app window…</option>
                 {APPS.filter(a => !isLocked(sp, a.id)).map(a => <option key={a.id} value={a.id}>{a.title}</option>)}

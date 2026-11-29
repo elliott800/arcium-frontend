@@ -24,7 +24,7 @@ function Home() {
           middle to add it as a tab there; on a band along a side to split the panel; on the thin bands at the
           workspace’s edges for a whole row or column. Drop anywhere else and it floats.</li>
         <li><strong>Resize</strong> views by dragging the gaps between them; floating windows by their corner.</li>
-        <li><strong>Lock</strong> a view (its padlock) to anchor its apps there, or lock the whole layout from the control panel.</li>
+        <li><strong>Lock</strong> a panel (its padlock) to anchor its apps there: they can’t be closed or dragged out, though you can still add tabs to it. Or lock the whole layout from the control panel.</li>
         <li><strong>Workspaces</strong> (top right): save this arrangement under a name and tick the one to open when you sign in.</li>
       </ul>
       <p className={s.muted}><Link href="/about">About Arcium Signals</Link></p>
