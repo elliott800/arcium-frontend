@@ -14,7 +14,7 @@ interface Reading {
   status: 'ok' | 'missing' | 'no_source'; latest?: { t: number; v: number }; previous?: { t: number; v: number } | null;
   spark?: number[];
 }
-interface Line { name: string; units?: string; points?: Pt[]; last?: { t: number; v: number } | null; missing?: string[] }
+interface Line { name: string; expr?: string; units?: string; points?: Pt[]; last?: { t: number; v: number } | null; missing?: string[] }
 interface FactorRow {
   id: string; factor: string; bias?: string; kind?: string; status?: string; needs?: string | null; lines?: Line[];
   bullish?: string; neutral?: string; bearish?: string;
@@ -37,6 +37,8 @@ const fmt = (v: number | undefined | null, d = 2) =>
   v === undefined || v === null || !Number.isFinite(v) ? '–' : v.toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d });
 // a line the catalog names by its expression (fred:DGS2, price:TLT / price:DBC): its series ids
 const label = (name: string) => (/^[a-z]+:/.test(name) ? name.replace(/\b[a-z]+:/g, '').replace(/@yoy/g, ' y/y').replace(/@\w+/g, '') : name);
+const withUnits = (v: number, u?: string) =>
+  (u === '$' ? `$${fmt(v)}` : `${fmt(v)}${!u ? '' : /^[a-z]/i.test(u) ? ` ${u}` : u}`);
 const day = (t: number) => new Date(t).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
 
 function Spark({ values }: { values: number[] }) {
@@ -114,9 +116,10 @@ function LineChart({ lines }: { lines: Line[] }) {
         {drawn.map((l, i) => {
           const p = hover !== null ? near(l.points!, hover) : l.points![l.points!.length - 1];
           return (
-            <span key={l.name}><i style={{ background: COLORS[i % COLORS.length] }} />{label(l.name)}
+            <span key={l.name}><i style={{ background: COLORS[i % COLORS.length] }} />
+              {drawn.length > 1 && l.expr ? label(l.expr) : label(l.name)}
               {box.right && <small>({i === 0 ? 'left' : 'right'})</small>}
-              <b>{fmt(p[1])}{l.units && !/^[a-z]/i.test(l.units) ? l.units : l.units ? ` ${l.units}` : ''}</b>
+              <b>{withUnits(p[1], l.units)}</b>
               <small>{day(p[0])}</small></span>
           );
         })}
