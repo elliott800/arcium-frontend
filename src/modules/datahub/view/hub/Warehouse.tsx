@@ -140,14 +140,67 @@ function DataViewer({ sources, rainbow, setRainbow }: { sources: DhSource[]; rai
 }
 
 interface DatasetRow { id: string; title: string; status: 'available' | 'partial' | 'not recorded'; rows: number; first: string | null; last: string | null; note: string }
-interface Glance { errors: { at: string; connection: string; hook_id: string; stage: string; problem: string }[]; database_size: string | null }
+interface StoragePlan {
+  db_gb_now: number; usable_gb: number; budget_gb: number; runway_years: number | null; min_runway_years: number;
+  low_runway: boolean; warning: string | null; gb_per_year: number; computed_at: string;
+  growth_by_connection?: Record<string, number>;
+}
+interface Glance {
+  errors: { at: string; connection: string; hook_id: string; stage: string; problem: string }[]; database_size: string | null;
+  storage: StoragePlan | null; storage_settings: { value: { budget_gb?: number; min_runway_years?: number }; updated_at: string; updated_by: string | null } | null;
+}
+
+// The disk budget and the runway (years until the Data Hub fills it). Under the minimum (2 years
+// at least), the warning shows here and new intraday recordings are refused until there's room.
+function StorageSection({ glance, reload }: { glance: Glance | null; reload: () => void }) {
+  const sp = glance?.storage ?? null;
+  const saved = glance?.storage_settings?.value ?? {};
+  // the parent remounts this (key) whenever a new plan or saved setting arrives, so these start from it
+  const [budget, setBudget] = useState(String(saved.budget_gb ?? sp?.budget_gb ?? ''));
+  const [runway, setRunway] = useState(String(saved.min_runway_years ?? sp?.min_runway_years ?? 2));
+  const [msg, setMsg] = useState('');
+  async function save() {
+    setMsg('Saving…');
+    try {
+      await api('/api/admin/datahub', { method: 'POST', body: JSON.stringify({ command: 'storage_settings', budget_gb: Number(budget), min_runway_years: Number(runway) }) });
+      setMsg('Saved. The Data Hub is re-planning; the runway updates within a minute.');
+      setTimeout(reload, 30_000);
+    } catch (e) { setMsg((e as Error).message); }
+  }
+  const rw = sp?.runway_years;
+  return (
+    <div className="mapping-section">
+      <div className="panel-heading"><div><h4>Storage</h4><p>The disk budget, and how long until the Data Hub fills it at today&apos;s growth.</p></div></div>
+      {sp?.warning && <div className="terminal-policy dhx-warn" role="alert"><strong>Storage warning</strong><p>{sp.warning} New intraday recordings are refused until the runway is back over {sp.min_runway_years} years.</p></div>}
+      {!sp ? <p className="empty-state">{glance ? 'No storage plan yet: the source manager makes one a few minutes after it starts.' : 'Loading…'}</p> : (
+        <div className="summary-cards">
+          <div className="summary-stat"><span>Used</span><strong>{sp.db_gb_now} GB</strong></div>
+          <div className="summary-stat"><span>Usable budget</span><strong>{sp.usable_gb} GB</strong></div>
+          <div className="summary-stat"><span>Growth</span><strong>{sp.gb_per_year} GB/yr</strong></div>
+          <div className="summary-stat"><span>Runs out in</span><strong className={sp.low_runway ? 'dhx-bad' : ''}>{rw == null ? '100+ years' : rw <= 0 ? 'now' : `${rw} years`}</strong></div>
+        </div>
+      )}
+      {sp?.growth_by_connection && Object.keys(sp.growth_by_connection).length > 0 && (
+        <p className="empty-state">Biggest growth: {Object.entries(sp.growth_by_connection).map(([n, g]) => `${n} ${g} GB/yr`).join(' · ')}</p>
+      )}
+      <div className="dhx-storage-form">
+        <label className="builder-search">BUDGET (GB)<input className="builder-input" type="number" min={1} value={budget} onChange={e => setBudget(e.target.value)} /></label>
+        <label className="builder-search">MINIMUM RUNWAY (YEARS, AT LEAST 2)<input className="builder-input" type="number" min={2} step={0.5} value={runway} onChange={e => setRunway(e.target.value)} /></label>
+        <button type="button" className="text-action" onClick={save} disabled={!budget || Number(runway) < 2}>Save</button>
+      </div>
+      {msg && <p className="empty-state">{msg}</p>}
+      {glance?.storage_settings && <p className="empty-state">Saved in the database{glance.storage_settings.updated_by ? ` by ${glance.storage_settings.updated_by}` : ''}, {new Date(glance.storage_settings.updated_at).toLocaleString()}.</p>}
+    </div>
+  );
+}
 
 function WarehouseController() {
   const [sym, setSym] = useState('');
   const [rows, setRows] = useState<DatasetRow[] | null>(null);
   const [glance, setGlance] = useState<Glance | null>(null);
   const [err, setErr] = useState('');
-  useEffect(() => { api<Glance>('/api/admin/datahub').then(setGlance).catch(() => {}); }, []);
+  const loadGlance = () => { api<Glance>('/api/admin/datahub').then(setGlance).catch(() => {}); };
+  useEffect(loadGlance, []);
   useEffect(() => {
     const s = sym.trim().toUpperCase();
     if (!s) { setRows(null); return; }
@@ -162,6 +215,7 @@ function WarehouseController() {
       <div className="panel-heading"><div><h3>Warehouse Controller</h3><p>Check what the warehouse holds for training, and what failed to arrive.</p></div></div>
       <div className="terminal-policy"><strong>Ingester agent</strong><p>Not connected yet. Data reaches the warehouse only through the Recorder&apos;s sources;
         nothing here changes stored data.{glance?.database_size ? ` Database size: ${glance.database_size}.` : ''}</p></div>
+      <StorageSection key={glance ? `${glance.storage?.computed_at ?? ''}|${glance.storage_settings?.updated_at ?? ''}` : 'loading'} glance={glance} reload={loadGlance} />
       <div className="mapping-section">
         <div className="panel-heading"><div><h4>Datasets for training</h4><p>The tables built from stored series: fundamentals with rolling ratios, earnings estimates with SUE, and filing text.</p></div></div>
         <label className="builder-search">SYMBOL<input className="builder-input" value={sym} onChange={e => setSym(e.target.value)} placeholder="MSFT, AAPL…" /></label>
