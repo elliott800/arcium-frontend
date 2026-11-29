@@ -110,6 +110,11 @@
 .control li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 7px 10px;
   border: 1px solid #e4e8ed; border-radius: 8px; }
 .control li small { display: block; color: #6b7685; }
+.control li button { flex: 1; display: block; text-align: left; border: 0; background: none; padding: 0; font: inherit;
+  color: inherit; cursor: inherit; }
+.appItem { cursor: grab; user-select: none; touch-action: none; }
+.appItem:hover { border-color: #0b8fd0; background: #f5fbff; }
+.appLocked { cursor: pointer; opacity: .7; }
 .control li em { font-style: normal; font-size: 11px; color: #0b8fd0; margin-left: 6px; }
 .presets { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
 .check { display: flex; align-items: baseline; gap: 8px; cursor: pointer; }

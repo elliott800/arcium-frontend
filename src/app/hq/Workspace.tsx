@@ -9,7 +9,7 @@
 //   floating   app windows hovering over the grid: move by the title, resize by the corner
 //   snapping   while a window or a tab is dragged, every view shows targets (centre: a tab here; N/S/E/W: split
 //              this view) and the workspace edges show N/S/E/W (a whole row or column)
-//   control    open app windows, pick a preset layout, lock the whole layout
+//   control    every app window: click one to open it, or drag its row into the grid; preset layouts; lock the layout
 //
 // Signing in lands on /hq?start=1, which opens the default workspace. Everything is saved to the user's preferences.
 
@@ -17,7 +17,7 @@ import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { APPS, CONTROL, appTitle } from './apps';
 import {
   HOME, PRESETS, applyPreset, blankSpace, dock, float, homeSpace, isLocked, readPrefs, removeView, takeOut,
-  updateNode, viewOf, views, type Node, type Prefs, type Side, type Space, type Split, type View, type Zone,
+  updateNode, viewOf, type Node, type Prefs, type Side, type Space, type Split, type View, type Zone,
 } from './model';
 import { SignOut } from './SignOut';
 import s from './hq.module.css';
@@ -89,12 +89,13 @@ export default function Workspace({ name, initial }: { name: string; initial: un
   const floatApp = (app: string) => update(sp => float(sp, app, nextSpot(sp)));
   const closeApp = (app: string) => update(sp => takeOut(sp, app));
   const activate = (v: View, app: string) => update(sp => updateNode(sp, v.id, n => n.kind === 'view' ? { ...n, active: app } : n));
-  /** Snap into the view in focus (else the first open one), as a tab; with none, a new column on the right. */
-  const dockApp = (app: string) => update(sp => {
-    const open = views(sp.root).filter(v => !v.locked);
-    const into = open.find(v => v.id === focus) ?? open.find(v => !v.tabs.length) ?? open[0];
-    return into ? dock(sp, app, into.id, 'c') : dock(sp, app, 'root', 'e');
-  });
+  /** Opening an app from the control panel's list (a click): show it where it is, else float it. */
+  const openApp = (app: string) => {
+    const v = viewOf(sp, app);
+    if (v) { activate(v, app); setFocus(v.id); return; }
+    if (sp.floating.some(f => f.app === app)) update(sp => ({ ...sp, floating: [...sp.floating.filter(f => f.app !== app), sp.floating.find(f => f.app === app)!] }));
+    else floatApp(app);
+  };
   const toggleControl = () => {
     const v = viewOf(sp, CONTROL);
     if (v) { activate(v, CONTROL); setFocus(v.id); return; }
@@ -138,8 +139,10 @@ export default function Workspace({ name, initial }: { name: string; initial: un
     update(sp => ({ ...sp, floating: [...sp.floating.filter(f => f.app !== app), sp.floating.find(f => f.app === app)!] }));  // to the top
     follow(app, e.clientX - box.left, e.clientY - box.top);
   };
-  const tabDown = (v: View, app: string, e: React.PointerEvent<HTMLElement>) => {
-    if (e.button !== 0 || v.locked || sp.locked || (e.target as HTMLElement).closest('[data-act]')) return;
+  /** Pull an app window out by a tab or by its row in the control panel: once the pointer moves 6px it floats under
+   *  the pointer and follows it, to drop on a snap target or anywhere to stay floating. */
+  const pull = (app: string, e: React.PointerEvent<HTMLElement>) => {
+    if (e.button !== 0) return;
     const sx = e.clientX, sy = e.clientY;
     const stop = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', stop); };
     const move = (ev: PointerEvent) => {
@@ -151,6 +154,10 @@ export default function Workspace({ name, initial }: { name: string; initial: un
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', stop);
+  };
+  const tabDown = (v: View, app: string, e: React.PointerEvent<HTMLElement>) => {
+    if (v.locked || sp.locked || (e.target as HTMLElement).closest('[data-act]')) return;
+    pull(app, e);
   };
   /** A floating window's size, after its corner is dragged. */
   const resized = (app: string, el: HTMLElement) => {
@@ -210,12 +217,11 @@ export default function Workspace({ name, initial }: { name: string; initial: un
             const v = viewOf(sp, a.id), floating = sp.floating.some(f => f.app === a.id);
             const state = v ? (v.locked ? 'locked in the grid' : 'in the grid') : floating ? 'floating' : '';
             return (
-              <li key={a.id}>
-                <div><strong>{a.title}</strong>{state && <em> {state}</em>}<small>{a.summary}</small></div>
-                <div className={s.row}>
-                  <button type="button" className={s.btn} disabled={!!v?.locked} onClick={() => floatApp(a.id)}>Float</button>
-                  <button type="button" className={s.btnGhost} disabled={!!v?.locked || sp.locked} onClick={() => dockApp(a.id)}>Snap in</button>
-                </div>
+              <li key={a.id} className={v?.locked ? s.appLocked : s.appItem} title={v?.locked ? 'Anchored in a locked view' : 'Click to open, or drag into the workspace'}
+                onPointerDown={e => { if (!v?.locked) pull(a.id, e); }}>
+                <button type="button" onClick={() => openApp(a.id)}>
+                  <strong>{a.title}</strong>{state && <em> {state}</em>}<small>{a.summary}</small>
+                </button>
               </li>
             );
           })}
@@ -259,10 +265,7 @@ export default function Workspace({ name, initial }: { name: string; initial: un
             {v.tabs.map(app => (
               <div key={app} className={`${s.tab}${app === on ? ` ${s.tabOn}` : ''}`} onPointerDown={e => tabDown(v, app, e)}>
                 <button type="button" role="tab" aria-selected={app === on} onClick={() => activate(v, app)}>{appTitle(app)}</button>
-                {free && <>
-                  <button type="button" data-act title="Float it" aria-label={`Float ${appTitle(app)}`} onClick={() => floatApp(app)}>⇱</button>
-                  <button type="button" data-act title="Close" aria-label={`Close ${appTitle(app)}`} onClick={() => closeApp(app)}>×</button>
-                </>}
+                {free && <button type="button" data-act title="Close" aria-label={`Close ${appTitle(app)}`} onClick={() => closeApp(app)}>×</button>}
               </div>
             ))}
           </div>
