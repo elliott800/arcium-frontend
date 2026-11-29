@@ -80,7 +80,12 @@ export default function Workspace({ name, initial }: { name: string; initial: un
   }, [prefs]);
 
   // ── app windows ──
-  const nextSpot = (sp: Space) => ({ x: 60 + (sp.floating.length % 6) * 28, y: 30 + (sp.floating.length % 6) * 28 });
+  // a new floating window cascades from the top left, or to the right of a floating control panel so it never covers it
+  const nextSpot = (sp: Space) => {
+    const cp = sp.floating.find(f => f.app === CONTROL);
+    const n = sp.floating.filter(f => f.app !== CONTROL).length % 6;
+    return { x: (cp ? cp.x + cp.w + 16 : 60) + n * 28, y: (cp ? cp.y : 30) + n * 28 };
+  };
   const floatApp = (app: string) => update(sp => float(sp, app, nextSpot(sp)));
   const closeApp = (app: string) => update(sp => takeOut(sp, app));
   const activate = (v: View, app: string) => update(sp => updateNode(sp, v.id, n => n.kind === 'view' ? { ...n, active: app } : n));
@@ -354,7 +359,7 @@ export default function Workspace({ name, initial }: { name: string; initial: un
         {sp.floating.map((f, i) => (
           <div key={f.app} role="dialog" aria-label={appTitle(f.app)}
             className={`${s.float}${drag?.app === f.app ? ` ${s.dragging}` : ''}`}
-            style={{ left: f.x, top: f.y, width: f.w, height: f.h, zIndex: 20 + i }}
+            style={{ left: f.x, top: f.y, width: f.w, height: f.h, zIndex: f.app === CONTROL ? 100 : 20 + i }}
             onPointerUp={e => resized(f.app, e.currentTarget)}>
             <div className={s.floatHead} onPointerDown={e => titleDown(f.app, e)}>
               <strong>{appTitle(f.app)}</strong>

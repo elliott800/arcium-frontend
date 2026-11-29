@@ -53,10 +53,63 @@ function Clock() {
   return <div className={s.clock}>{now ? now.toLocaleTimeString() : ''}<small>{now ? now.toDateString() : ''}</small></div>;
 }
 
+// ── the Arcium services ──
+// The Data Hub and the Discord Hub are the ones being built into this frontend next; until then their windows link to
+// their current pages. Every other service is a placeholder window for now.
+function placeholder(title: string, what: string) {
+  return function Placeholder() {
+    return (
+      <div className={s.prose}>
+        <h1>{title}</h1>
+        <p>{what}</p>
+        <p className={s.muted}>Coming to the new Arcium frontend. This window is a placeholder.</p>
+      </div>
+    );
+  };
+}
+
+function DataHub() {
+  return (
+    <div className={s.prose}>
+      <h1>Data Hub</h1>
+      <p>Recording lists, sources and every recorded stream.</p>
+      <p className={s.muted}>Being rebuilt for this workspace. For now: <Link href="/datahub">open the current Data Hub</Link>.</p>
+    </div>
+  );
+}
+
+function DiscordHub() {
+  return (
+    <div className={s.prose}>
+      <h1>Discord Hub</h1>
+      <p>The Arcium Discord: its bots, channels and members.</p>
+      <p className={s.muted}>Being rebuilt for this workspace. For now:{' '}
+        <a href="https://discordhub.arciumsignals.com" target="_blank" rel="noopener">open the current Discord Hub</a>.</p>
+    </div>
+  );
+}
+
+const SERVICES: AppDef[] = [
+  { id: 'datahub', title: 'Data Hub', summary: 'Recording lists and recorded streams.', Body: DataHub },
+  { id: 'discordhub', title: 'Discord Hub', summary: 'The Arcium Discord.', Body: DiscordHub },
+  ...([
+    ['factory', 'Factory', 'Machines, silos, engines, the optimizer, models and portfolios.'],
+    ['fusion', 'Fusion Analysis', 'Macro analysis and the Fusion modules.'],
+    ['portfolios', 'Portfolio Maker', 'Build and track portfolios of instruments.'],
+    ['brokerhub', 'Broker Hub', 'Broker APIs.'],
+    ['seedhub', 'Seed Hub', 'Seed modules for the Factory.'],
+    ['serviceshub', 'Services Hub', 'Arcium services and the trader tools.'],
+    ['arcade', 'Arcade', 'Games and challenges.'],
+    ['sites', 'Arcium Sites', 'The client portal for Arcium Sites.'],
+    ['account', 'Account', 'Your account, sign-in and plans.'],
+  ] as const).map(([id, title, what]) => ({ id, title, summary: what, Body: placeholder(title, what) })),
+];
+
 export const CONTROL = 'control';
 export const APPS: AppDef[] = [
   { id: CONTROL, title: 'Control panel', summary: 'Open app windows, choose a layout, lock the layout.' },
   { id: 'home', title: 'Home', summary: 'Arcium’s welcome and how the workspace works.', Body: Home },
+  ...SERVICES,
   { id: 'notes', title: 'Notes', summary: 'A scratch pad kept in this browser.', Body: Notes },
   { id: 'clock', title: 'Clock', summary: 'The local time.', Body: Clock },
 ];
