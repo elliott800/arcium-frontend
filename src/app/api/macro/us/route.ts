@@ -1,4 +1,4 @@
-// The US macro dashboard's data for the /hq "US Macro" app: the readings, the factor table and the dashboard charts
+// The US macro dashboard's data for the /hq "US Macro" app: the factor table and the dashboard charts
 // from the Data Hub API's macro analytics (GET /v1/macro/data at DATAHUB_API_URL, as the site with MIDEND_SECRET).
 // Any signed-in user, demo users included. Data only (names, units, levels, points): none of the owner's writing.
 // Points are clipped to the last `years` (default 10, `max` for all).
@@ -9,7 +9,7 @@
 import { type NextRequest, NextResponse } from 'next/server';
 import { requireUser } from '@/lib/auth';
 
-const IDS = 'readings,factors,dashboard';
+const IDS = 'factors,dashboard';
 const FRESH_MS = 2 * 60_000;
 const KEEP_WARM_MS = 60 * 60_000;
 const YEAR_MS = 365.25 * 86_400_000;
@@ -79,7 +79,7 @@ export async function GET(req: NextRequest) {
     const from = years === null ? null : Date.now() - years * YEAR_MS;
     const items = body.items ?? {};
     return NextResponse.json({ asof: body.asof ?? null, years: years ?? 'max',
-      readings: items.readings ?? null, factors: clip(items.factors ?? null, from), dashboard: clip(items.dashboard ?? null, from) });
+      factors: clip(items.factors ?? null, from), dashboard: clip(items.dashboard ?? null, from) });
   } catch (e) {
     return NextResponse.json({ error: (e as Error).message }, { status: 502 });
   }

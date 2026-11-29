@@ -1,19 +1,13 @@
 'use client';
 
-// /hq "US Macro": the domestic macro dashboard as an app window. Readings (every US indicator, its latest value, the
-// change and a sparkline), the factor table (each factor bullish / neutral / bearish against its levels, with the
-// overall score) and the dashboard charts. Data from /api/macro/us (the Data Hub API's macro analytics); refreshed
+// /hq "US Macro": the domestic macro dashboard as an app window. The dashboard charts, and the factor table (each
+// factor bullish / neutral / bearish against its levels, with the overall score). Data from /api/macro/us (the Data Hub API's macro analytics); refreshed
 // every five minutes while open.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import m from './macro.module.css';
 
 type Pt = [number, number];
-interface Reading {
-  id: string; name: string; group: string; units: string; decimals: number; better: 'up' | 'down' | null;
-  status: 'ok' | 'missing' | 'no_source'; latest?: { t: number; v: number }; previous?: { t: number; v: number } | null;
-  spark?: number[];
-}
 interface Line { name: string; expr?: string; units?: string; points?: Pt[]; last?: { t: number; v: number } | null; missing?: string[] }
 interface FactorRow {
   id: string; factor: string; bias?: string; kind?: string; status?: string; needs?: string | null; lines?: Line[];
@@ -23,12 +17,11 @@ interface FactorRow {
 interface Chart { id: string; name: string; lines?: Line[]; needs?: string | null; index?: number }
 interface MacroData {
   asof: string | null; years: number | 'max'; error?: string;
-  readings: { readings?: Reading[] } | null;
   factors: { rows?: FactorRow[]; score?: { bullish: number; neutral: number; bearish: number; read: number; score: number } } | null;
   dashboard: { sections?: { title: string; charts: Chart[] }[] } | null;
 }
 
-const TABS = ['Charts', 'Factors', 'Readings'] as const;
+const TABS = ['Charts', 'Factors'] as const;
 const LOOKBACKS = [['1', '1y'], ['5', '5y'], ['10', '10y'], ['20', '20y'], ['max', 'Max']] as const;
 const COLORS = ['#0b8fd0', '#e67e22', '#27ae60', '#8e44ad'];
 const REFRESH_MS = 5 * 60_000;
@@ -40,13 +33,6 @@ const label = (name: string) => (/^[a-z]+:/.test(name) ? name.replace(/\b[a-z]+:
 const withUnits = (v: number, u?: string) =>
   (u === '$' ? `$${fmt(v)}` : `${fmt(v)}${!u ? '' : /^[a-z]/i.test(u) ? ` ${u}` : u}`);
 const day = (t: number) => new Date(t).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
-
-function Spark({ values }: { values: number[] }) {
-  if (values.length < 2) return null;
-  const lo = Math.min(...values), hi = Math.max(...values), span = hi - lo || 1;
-  const pts = values.map((v, i) => `${(i / (values.length - 1)) * 100},${28 - ((v - lo) / span) * 26 - 1}`).join(' ');
-  return <svg className={m.spark} viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden><polyline points={pts} /></svg>;
-}
 
 type Scale = { lo: number; hi: number };
 function scaleOf(pts: Pt[]): Scale {
@@ -125,35 +111,6 @@ function LineChart({ lines }: { lines: Line[] }) {
         })}
       </div>
     </div>
-  );
-}
-
-function Readings({ list }: { list: Reading[] }) {
-  const groups = [...new Set(list.map(r => r.group))];
-  return (
-    <>{groups.map(g => (
-      <section key={g}>
-        <h3 className={m.h3}>{g}</h3>
-        <div className={m.cards}>
-          {list.filter(r => r.group === g).map(r => {
-            const d = r.latest && r.previous ? r.latest.v - r.previous.v : null;
-            const good = d === null || d === 0 || !r.better ? null : (d > 0) === (r.better === 'up');
-            return (
-              <div key={r.id} className={m.card}>
-                <div className={m.cardName}>{r.name}</div>
-                {r.status !== 'ok' ? <div className={m.muted}>Not recorded yet</div> : (<>
-                  <div className={m.value}>{fmt(r.latest!.v, r.decimals)}<small>{r.units}</small></div>
-                  <div className={`${m.change} ${good === true ? m.good : good === false ? m.bad : ''}`}>
-                    {d === null ? '' : `${d > 0 ? '▲' : d < 0 ? '▼' : '■'} ${fmt(Math.abs(d), r.decimals)}`}
-                    <small>{day(r.latest!.t)}</small></div>
-                  <Spark values={r.spark ?? []} />
-                </>)}
-              </div>
-            );
-          })}
-        </div>
-      </section>
-    ))}</>
   );
 }
 
@@ -258,17 +215,14 @@ export default function UsMacro() {
         <div className={m.tabs} role="tablist">
           {TABS.map(t => <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>{t}</button>)}
         </div>
-        {tab !== 'Readings' && (
-          <div className={m.tabs} aria-label="Lookback">
-            {LOOKBACKS.map(([v, label]) => <button key={v} aria-pressed={years === v} onClick={() => setYears(v)}>{label}</button>)}
-          </div>
-        )}
+        <div className={m.tabs} aria-label="Lookback">
+          {LOOKBACKS.map(([v, label]) => <button key={v} aria-pressed={years === v} onClick={() => setYears(v)}>{label}</button>)}
+        </div>
         <small className={m.muted}>{data?.asof ? `Updated ${new Date(data.asof).toLocaleTimeString()}` : ''}</small>
       </div>
       {err && <p className={m.err}>Couldn’t load the macro data: {err}</p>}
       {!data ? (!err && <p className={m.muted}>Loading…</p>) : (
         <div className={m.body}>
-          {tab === 'Readings' && <Readings list={data.readings?.readings ?? []} />}
           {tab === 'Factors' && data.factors && <Factors data={data.factors} />}
           {tab === 'Charts' && data.dashboard && <Charts data={data.dashboard} />}
         </div>
