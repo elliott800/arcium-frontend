@@ -7,8 +7,9 @@
 //   grid       views split in rows and columns; drag the gaps to resize; each view holds app windows as tabs; its
 //              padlock anchors them there (no closing, moving or replacing); an empty view offers an app to open
 //   floating   app windows hovering over the grid: move by the title, resize by the corner
-//   snapping   while a window or a tab is dragged, every view shows targets (centre: a tab here; N/S/E/W: split
-//              this view) and the workspace edges show N/S/E/W (a whole row or column)
+//   docking    while a window or a tab is dragged, the view under the pointer shows translucent drop zones: its
+//              tab bar or middle adds it there as a tab; a band along a side splits the view; the thin bands along the
+//              workspace's own edges add a whole row or column
 //   control    every app window: click one to open it, or drag its row into the grid; preset layouts; lock the layout
 //
 // Signing in lands on /hq?start=1, which opens the default workspace. Everything is saved to the user's preferences.
@@ -17,15 +18,15 @@ import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { APPS, CONTROL, appTitle } from './apps';
 import {
   HOME, PRESETS, applyPreset, blankSpace, dock, float, homeSpace, isLocked, readPrefs, removeView, takeOut,
-  updateNode, viewOf, type Node, type Prefs, type Side, type Space, type Split, type View, type Zone,
+  updateNode, viewOf, views, type Node, type Prefs, type Side, type Space, type Split, type View, type Zone,
 } from './model';
 import { SignOut } from './SignOut';
 import s from './hq.module.css';
 
-const SIDES: { z: Side; label: string; name: string }[] = [
-  { z: 'n', label: 'N', name: 'North' }, { z: 'w', label: 'W', name: 'West' },
-  { z: 'e', label: 'E', name: 'East' }, { z: 's', label: 'S', name: 'South' },
-];
+const SIDES: Side[] = ['n', 's', 'w', 'e'];
+// what dropping in each zone does, shown in the zone under the pointer
+const DROP: Record<Zone, string> = { c: 'Add as a tab', n: 'Dock above', s: 'Dock below', w: 'Dock left', e: 'Dock right' };
+const EDGE: Record<Side, string> = { n: 'Dock along the top', s: 'Dock along the bottom', w: 'Dock down the left', e: 'Dock down the right' };
 
 // ── icons ──
 function ControlIcon() {
@@ -103,12 +104,24 @@ export default function Workspace({ name, initial }: { name: string; initial: un
   };
 
   // ── dragging: a floating window by its title, or a tab out of its view (it floats, then follows) ──
-  const hit = (x: number, y: number) => {
-    for (const [key, el] of targets.current) {
-      const r = el.getBoundingClientRect();
-      if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return key;
+  // Targets: 'root|<side>' (the workspace's edge bands), '<view>|bar' (a view's tab bar) and '<view>|view' (the whole
+  // view). The result is '<view or root>|<zone>': the bar or a view's middle is 'c' (a tab), the outer quarter
+  // nearest a side is that side (a split). A locked view takes no new tabs.
+  const hit = (x: number, y: number): string | null => {
+    const all = [...targets.current].map(([key, el]) => ({ key, r: el.getBoundingClientRect() }))
+      .filter(({ r }) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom);
+    const rank = (k: string) => k.startsWith('root|') ? 0 : k.endsWith('|bar') ? 1 : 2;
+    const t = all.sort((a, b) => rank(a.key) - rank(b.key))[0];
+    if (!t) return null;
+    if (t.key.startsWith('root|')) return t.key;
+    const [id, part] = t.key.split('|');
+    const locked = !!views(spRef.current.root).find(v => v.id === id)?.locked;
+    if (part === 'view') {
+      const fx = (x - t.r.left) / t.r.width, fy = (y - t.r.top) / t.r.height;
+      const near = ([['w', fx], ['e', 1 - fx], ['n', fy], ['s', 1 - fy]] as [Side, number][]).sort((a, b) => a[1] - b[1])[0];
+      if (near[1] < 0.25) return `${id}|${near[0]}`;
     }
-    return null;
+    return locked ? null : `${id}|c`;
   };
   const follow = (app: string, offX: number, offY: number) => {
     const st = stage.current!.getBoundingClientRect();
@@ -240,18 +253,19 @@ export default function Workspace({ name, initial }: { name: string; initial: un
     );
   };
 
-  // ── a guide of snap targets over a view, while dragging ──
+  // ── drop zones over a view, while dragging: translucent tiles, the one under the pointer lit and labelled ──
   const preview = (key: string | null | undefined, id: string) =>
     key?.startsWith(`${id}|`) ? <div className={`${s.preview} ${s[`pv_${key.split('|')[1]}`]}`} aria-hidden="true" /> : null;
-  const guide = (v: View) => (
-    <div className={s.guide} aria-hidden="true">
-      {(['n', 'w', 'c', 'e', 's'] as Zone[]).filter(z => z !== 'c' || !v.locked).map(z => (
-        <div key={z} ref={target(`${v.id}|${z}`)} className={`${s.g} ${s[`g_${z}`]}${drag?.over === `${v.id}|${z}` ? ` ${s.gOn}` : ''}`}>
-          {z === 'c' ? '+' : z.toUpperCase()}
-        </div>
-      ))}
-    </div>
-  );
+  const zones = (v: View) => {
+    const over = drag?.over?.startsWith(`${v.id}|`) ? drag.over.split('|')[1] as Zone : null;
+    return (
+      <div className={`${s.zones}${over ? ` ${s.zonesOn}` : ''}`} aria-hidden="true">
+        {(['n', 's', 'w', 'e', 'c'] as Zone[]).filter(z => z !== 'c' || !v.locked).map(z => (
+          <div key={z} data-zone={z} className={`${s.dz} ${s[`dz_${z}`]}${over === z ? ` ${s.dzOn}` : ''}`}>{over === z && DROP[z]}</div>
+        ))}
+      </div>
+    );
+  };
 
   // ── the grid ──
   const renderView = (v: View) => {
@@ -259,8 +273,9 @@ export default function Workspace({ name, initial }: { name: string; initial: un
     const free = !v.locked && !sp.locked;
     return (
       <section className={`${s.view}${focus === v.id ? ` ${s.focused}` : ''}${v.locked ? ` ${s.viewLocked}` : ''}`}
-        onPointerDownCapture={() => setFocus(v.id)} aria-label={`View: ${v.tabs.map(appTitle).join(', ') || 'empty'}`}>
-        <div className={s.viewBar}>
+        onPointerDownCapture={() => setFocus(v.id)} aria-label={`View: ${v.tabs.map(appTitle).join(', ') || 'empty'}`}
+        ref={target(`${v.id}|view`)}>
+        <div className={s.viewBar} ref={target(`${v.id}|bar`)}>
           <div className={s.tabs} role="tablist">
             {v.tabs.map(app => (
               <div key={app} className={`${s.tab}${app === on ? ` ${s.tabOn}` : ''}`} onPointerDown={e => tabDown(v, app, e)}>
@@ -268,6 +283,7 @@ export default function Workspace({ name, initial }: { name: string; initial: un
                 {free && <button type="button" data-act title="Close" aria-label={`Close ${appTitle(app)}`} onClick={() => closeApp(app)}>×</button>}
               </div>
             ))}
+            {drag && drag.over === `${v.id}|c` && <div className={s.ghostTab} aria-hidden="true">{appTitle(drag.app)}</div>}
           </div>
           <button type="button" className={`${s.icon}${v.locked ? ` ${s.iconOn}` : ''}`} aria-pressed={v.locked}
             title={v.locked ? 'Locked: its apps are anchored here. Unlock' : 'Lock: anchor its apps to this view'}
@@ -291,7 +307,7 @@ export default function Workspace({ name, initial }: { name: string; initial: un
             </div>
           )}
         </div>
-        {drag && !sp.locked && guide(v)}
+        {drag && !sp.locked && zones(v)}
         {preview(drag?.over, v.id)}
       </section>
     );
@@ -353,9 +369,10 @@ export default function Workspace({ name, initial }: { name: string; initial: un
       <div className={s.stage} ref={stage} onPointerDown={() => setMenu(false)}>
         <div className={s.grid}>{renderNode(sp.root)}</div>
 
-        {drag && !sp.locked && SIDES.map(({ z, label, name: n }) => (
-          <div key={z} ref={target(`root|${z}`)} aria-hidden="true"
-            className={`${s.edge} ${s[`edge_${z}`]}${drag.over === `root|${z}` ? ` ${s.gOn}` : ''}`}>{label}<small>{n} edge</small></div>
+        {drag && !sp.locked && SIDES.map(z => (
+          <div key={z} ref={target(`root|${z}`)} aria-hidden="true" data-edge={z}
+            className={`${s.edge} ${s[`edge_${z}`]}${drag.over === `root|${z}` ? ` ${s.edgeOn}` : ''}`}>
+            {drag.over === `root|${z}` && EDGE[z]}</div>
         ))}
         {preview(drag?.over, 'root')}
 

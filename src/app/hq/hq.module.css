@@ -80,24 +80,31 @@
 .x { width: 26px; height: 26px; border: 0; background: none; font-size: 18px; color: #6b7685; cursor: pointer; border-radius: 4px; }
 .x:hover { background: #eef1f4; color: #1d2430; }
 
-/* ── snap targets: a guide in each view, and the workspace edges ── */
-.guide { position: absolute; z-index: 200; top: 50%; left: 50%; width: 132px; height: 132px; margin: -66px 0 0 -66px;
-  display: grid; grid-template: ". n ." 40px "w c e" 40px ". s ." 40px / 40px 40px 40px; gap: 6px; pointer-events: none; }
-.g { display: grid; place-items: center; border: 2px solid #0b8fd0; border-radius: 8px; background: rgba(255, 255, 255, .92);
-  color: #0b8fd0; font-weight: 700; box-shadow: 0 2px 8px rgba(20, 30, 45, .15); }
-.g_n { grid-area: n; } .g_s { grid-area: s; } .g_e { grid-area: e; } .g_w { grid-area: w; } .g_c { grid-area: c; font-size: 20px; }
-.gOn { background: #0b8fd0; color: #fff; }
-.edge { position: absolute; z-index: 210; display: grid; place-items: center; align-content: center; width: 64px; height: 64px;
-  border: 2px dashed #0b8fd0; border-radius: 12px; background: rgba(255, 255, 255, .92); color: #0b8fd0; font-weight: 700;
-  pointer-events: none; }
-.edge small { font-size: 9px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
-.edge.gOn { background: #0b8fd0; color: #fff; border-style: solid; }
-.edge_n { top: 2px; left: calc(50% - 32px); }
-.edge_s { bottom: 2px; left: calc(50% - 32px); }
-.edge_w { left: 2px; top: calc(50% - 32px); }
-.edge_e { right: 2px; top: calc(50% - 32px); }
+/* ── docking: translucent drop zones in the view under the pointer, thin bands along the workspace's edges ── */
+.zones { position: absolute; inset: 0; z-index: 200; pointer-events: none; opacity: .45; transition: opacity .12s; }
+.zonesOn { opacity: 1; }
+.dz { position: absolute; display: grid; place-items: center; border-radius: 10px; font-size: 12px; font-weight: 600;
+  color: #fff; background: rgba(99, 102, 241, .10); border: 2px dashed rgba(99, 102, 241, .45); }
+.dz_n { top: 6px; left: 25%; right: 25%; height: calc(25% - 10px); }
+.dz_s { bottom: 6px; left: 25%; right: 25%; height: calc(25% - 10px); }
+.dz_w { left: 6px; top: 25%; bottom: 25%; width: calc(25% - 10px); }
+.dz_e { right: 6px; top: 25%; bottom: 25%; width: calc(25% - 10px); }
+.dz_c { inset: 25%; }
+.dzOn { background: rgba(99, 102, 241, .55); border-style: solid; border-color: rgba(99, 102, 241, .9); }
+.ghostTab { flex: none; align-self: stretch; display: flex; align-items: center; padding: 0 14px; border-radius: 6px 6px 0 0;
+  background: rgba(99, 102, 241, .35); border: 2px solid rgba(99, 102, 241, .8); border-bottom: 0; color: #3730a3;
+  font-weight: 600; white-space: nowrap; }
+.edge { position: absolute; z-index: 210; display: grid; place-items: center; font-size: 12px; font-weight: 600; color: #fff;
+  background: rgba(99, 102, 241, .18); border-radius: 6px; pointer-events: none; }
+.edge_n { top: 0; left: 0; right: 0; height: 14px; }
+.edge_s { bottom: 0; left: 0; right: 0; height: 14px; }
+.edge_w { left: 0; top: 0; bottom: 0; width: 14px; }
+.edge_e { right: 0; top: 0; bottom: 0; width: 14px; }
+.edgeOn { background: rgba(99, 102, 241, .7); }
+.edge_n.edgeOn, .edge_s.edgeOn { height: 26px; }
+.edge_w.edgeOn, .edge_e.edgeOn { width: 26px; writing-mode: vertical-rl; }
 /* where the window will land */
-.preview { position: absolute; z-index: 150; background: rgba(11, 143, 208, .16); border: 2px solid #0b8fd0; border-radius: 8px; pointer-events: none; }
+.preview { position: absolute; z-index: 150; background: rgba(99, 102, 241, .14); border: 2px solid rgba(99, 102, 241, .6); border-radius: 8px; pointer-events: none; }
 .pv_c { inset: 0; }
 .pv_n { inset: 0 0 50% 0; } .pv_s { inset: 50% 0 0 0; } .pv_w { inset: 0 50% 0 0; } .pv_e { inset: 0 0 0 50%; }
 .stage > .pv_n { inset: 6px 6px 70% 6px; } .stage > .pv_s { inset: 70% 6px 6px 6px; }

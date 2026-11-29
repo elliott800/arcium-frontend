@@ -19,9 +19,10 @@ function Home() {
       <p>This is your Home workspace. Everything here is an <strong>app window</strong>: it can hover over the workspace
         or snap into the grid.</p>
       <ul>
-        <li><strong>Open apps</strong> from the control panel (the four squares in the top bar).</li>
-        <li><strong>Snap</strong>: drag a window by its title, or a tab, and drop it on a target. The centre adds it as a
-          tab; N / S / E / W splits that view; the targets at the workspace edges add a whole row or column.</li>
+        <li><strong>Open apps</strong> from the control panel (the four squares in the top bar): click one, or drag it in.</li>
+        <li><strong>Dock</strong>: drag a window by its title, or a tab, over a panel. Drop it on the panel’s tabs or its
+          middle to add it as a tab there; on a band along a side to split the panel; on the thin bands at the
+          workspace’s edges for a whole row or column. Drop anywhere else and it floats.</li>
         <li><strong>Resize</strong> views by dragging the gaps between them; floating windows by their corner.</li>
         <li><strong>Lock</strong> a view (its padlock) to anchor its apps there, or lock the whole layout from the control panel.</li>
         <li><strong>Workspaces</strong> (top right): save this arrangement under a name and tick the one to open when you sign in.</li>
