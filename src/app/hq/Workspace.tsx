@@ -205,14 +205,36 @@ export default function Workspace({ name, initial }: { name: string; initial: un
     if (n in prefs.spaces && !window.confirm(`Replace the workspace "${n}"?`)) return null;
     return n;
   };
-  const saveAs = () => { setMenu(false); const n = askName(''); if (n) setPrefs(p => ({ ...p, current: n, spaces: { ...p.spaces, [n]: p.spaces[p.current] } })); };
-  const newBlank = () => { setMenu(false); const n = askName(''); if (n) setPrefs(p => ({ ...p, current: n, spaces: { ...p.spaces, [n]: blankSpace() } })); };
-  const remove = () => {
+  const saveAs = () => {
+    setMenu(false); const n = askName('');
+    if (n) setPrefs(p => ({ ...p, current: n, spaces: { ...p.spaces, [n]: p.spaces[p.current] }, saved: { ...p.saved, [n]: p.spaces[p.current] } }));
+  };
+  const newBlank = () => {
+    setMenu(false); const n = askName('');
+    if (n) setPrefs(p => { const b = blankSpace(); return { ...p, current: n, spaces: { ...p.spaces, [n]: b }, saved: { ...p.saved, [n]: b } }; });
+  };
+  /** Save layout: this arrangement becomes the workspace's saved layout, over the one saved before. */
+  const saveLayout = () => {
     setMenu(false);
-    if (prefs.current === HOME || !window.confirm(`Delete the workspace "${prefs.current}"?`)) return;
+    const had = !!prefs.saved[prefs.current];
+    if (!window.confirm(had ? `Save this layout over the saved layout of "${prefs.current}"? The previously saved layout will be replaced.`
+      : `Save this layout as the saved layout of "${prefs.current}"?`)) return;
+    setPrefs(p => ({ ...p, saved: { ...p.saved, [p.current]: p.spaces[p.current] } }));
+  };
+  const revert = () => {
+    setMenu(false);
+    if (!prefs.saved[prefs.current] || !window.confirm(`Go back to the saved layout of "${prefs.current}"? Changes since it was saved are lost.`)) return;
+    setFocus(null);
+    setPrefs(p => ({ ...p, spaces: { ...p.spaces, [p.current]: p.saved[p.current] } }));
+  };
+  /** The − in front of a workspace in the menu: delete it (Home, Arcium's preset, stays). */
+  const remove = (n: string) => {
+    if (n === HOME || !window.confirm(`Delete the workspace "${n}" and its saved layout?`)) return;
+    setMenu(false);
     setPrefs(p => {
-      const spaces = { ...p.spaces }; delete spaces[p.current];
-      return { ...p, spaces, current: HOME, default: p.default === p.current ? HOME : p.default };
+      const spaces = { ...p.spaces }; delete spaces[n];
+      const saved = { ...p.saved }; delete saved[n];
+      return { ...p, spaces, saved, current: p.current === n ? HOME : p.current, default: p.default === n ? HOME : p.default };
     });
   };
   const resetHome = () => { setMenu(false); if (window.confirm('Put Home back to Arcium’s layout?')) setPrefs(p => ({ ...p, spaces: { ...p.spaces, [HOME]: homeSpace() } })); };
@@ -338,6 +360,10 @@ export default function Workspace({ name, initial }: { name: string; initial: un
               <div className={s.popHead}>Open a workspace · ✓ opens when you sign in</div>
               {names.map(n => (
                 <div key={n} className={`${s.popRow}${n === prefs.current ? ` ${s.popRowOn}` : ''}`}>
+                  {n === HOME ? <span className={s.minusSpace} aria-hidden="true" /> : (
+                    <button type="button" className={s.minus} title={`Delete ${n}`} aria-label={`Delete the workspace ${n}`}
+                      onClick={() => remove(n)}>−</button>
+                  )}
                   <button type="button" role="menuitemradio" aria-checked={n === prefs.current} onClick={() => switchTo(n)}>
                     {n}{n === HOME && <small> (Arcium)</small>}
                   </button>
@@ -348,9 +374,9 @@ export default function Workspace({ name, initial }: { name: string; initial: un
               <div className={s.popSep} />
               <button type="button" role="menuitem" onClick={newBlank}>New blank workspace…</button>
               <button type="button" role="menuitem" onClick={saveAs}>Save this layout as…</button>
-              {prefs.current === HOME
-                ? <button type="button" role="menuitem" onClick={resetHome}>Reset Home to Arcium’s layout</button>
-                : <button type="button" role="menuitem" onClick={remove}>Delete “{prefs.current}”</button>}
+              <button type="button" role="menuitem" onClick={saveLayout}>Save layout</button>
+              {prefs.saved[prefs.current] && <button type="button" role="menuitem" onClick={revert}>Revert to saved layout</button>}
+              {prefs.current === HOME && <button type="button" role="menuitem" onClick={resetHome}>Reset Home to Arcium’s layout</button>}
             </div>
           )}
         </div>

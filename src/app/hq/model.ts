@@ -1,6 +1,7 @@
 // /hq: the workspace manager's model (pure functions, no React). A workspace is a grid, a tree of splits whose leaves
 // are views, each holding app windows as tabs, plus the app windows floating over it. Saved to the user's
-// preferences (key `hq`) as Prefs: every workspace by name, the one in use, and the one signing in opens.
+// preferences (key `hq`) as Prefs: every workspace by name, the one in use, and the one signing in opens. A workspace's
+// arrangement is kept as it changes; `saved` holds the layout its Save layout button last saved, to revert to.
 
 import { isApp } from './apps';
 
@@ -12,7 +13,7 @@ export interface Split { kind: 'split'; id: string; dir: 'row' | 'col'; sizes: n
 export type Node = View | Split;
 export interface Floating { app: string; x: number; y: number; w: number; h: number }
 export interface Space { root: Node; floating: Floating[]; locked: boolean }
-export interface Prefs { v: 2; home: number; current: string; default: string; spaces: Record<string, Space> }
+export interface Prefs { v: 2; home: number; current: string; default: string; spaces: Record<string, Space>; saved: Record<string, Space> }
 
 export const HOME = 'Home';
 const uid = () => Math.random().toString(36).slice(2, 10);
@@ -157,7 +158,15 @@ export function readPrefs(v: unknown): Prefs {
   if (o.v === 2) {
     for (const [k, x] of Object.entries(obj(o.spaces)).slice(0, 30)) { const sp = readSpace(x); if (sp) spaces[k.slice(0, 40)] = sp; }
   }
-  if (!spaces[HOME] || o.home !== HOME_VERSION) spaces[HOME] = homeSpace();
+  const fresh = !spaces[HOME] || o.home !== HOME_VERSION;
+  if (fresh) spaces[HOME] = homeSpace();
+  const saved: Record<string, Space> = {};
+  if (o.v === 2) {
+    for (const [k, x] of Object.entries(obj(o.saved))) {
+      if (!(k in spaces) || (k === HOME && fresh)) continue;
+      const sp = readSpace(x); if (sp) saved[k] = sp;
+    }
+  }
   const pick = (n: unknown) => typeof n === 'string' && n in spaces ? n : HOME;
-  return { v: 2, home: HOME_VERSION, current: pick(o.current), default: pick(o.default), spaces };
+  return { v: 2, home: HOME_VERSION, current: pick(o.current), default: pick(o.default), spaces, saved };
 }
