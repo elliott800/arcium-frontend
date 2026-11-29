@@ -1,9 +1,8 @@
 // Page: /about, the public About page of the new Arcium frontend, linked from the sign-in page. It carries what the
 // old landing page (the www.arciumsignals.com repo, index.php) said: how it works, what you get, pricing, who builds
-// it, the free DM. Every way in goes to the sign-in page (/). Images: public/about/.
+// it, the free DM. Strictly informational: no sign-in or demo buttons. Images: public/about/.
 
 import type { Metadata } from 'next';
-import Link from 'next/link';
 import s from './about.module.css';
 
 export const metadata: Metadata = {
@@ -23,7 +22,6 @@ export default function About() {
         <div className={s.navInner}>
           <a href="#top" aria-label="Arcium Signals, top of the page"><Logo /></a>
           <div className={s.navLinks}>{SECTIONS.map(([id, label]) => <a key={id} href={`#${id}`}>{label}</a>)}</div>
-          <div className={s.navActions}><Link href="/" className={`${s.btn} ${s.btnSm} ${s.btnPrimary}`}>Sign in</Link></div>
         </div>
       </nav>
 
@@ -36,10 +34,6 @@ export default function About() {
           <p className={s.lead}>Package your techniques into a <span className={s.hl}>seed package</span>, manage it inside
             a <span className={s.hl}>silo</span> with paired <span className={s.hl}>simulated and live engines</span>, and let
             our <span className={s.hl}>AI pipeline</span> turn it into a range of ready-to-trade models.</p>
-          <div className={s.ctas}>
-            <Link href="/" className={`${s.btn} ${s.btnPrimary}`}>Sign in</Link>
-            <Link href="/" className={s.btn}>Explore as a demo user</Link>
-          </div>
         </div>
       </header>
 
@@ -149,7 +143,6 @@ export default function About() {
             <a href="#top" aria-label="Arcium Signals, top of the page"><Logo /></a>
             <div className={s.footerLinks}>
               {SECTIONS.map(([id, label]) => <a key={id} href={`#${id}`}>{label}</a>)}
-              <Link href="/">Sign in</Link>
             </div>
           </div>
           <div className={s.footerBottom}>
