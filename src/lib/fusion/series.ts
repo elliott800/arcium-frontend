@@ -6,6 +6,8 @@ import 'server-only';
 //   fred:CPIAUCSL@yoy              ... read as % y/y (also @change, @qoq_ann, @level)
 //   price:SPY                      daily closes of a symbol (the source still recording and most current)
 //   putcall:equity, breadth:SPY    Cboe put/call ratios; % of a fund's members above their 50-week average
+//   newhighs:SPY, newlows:SPY      members of a fund closing the week at a 52-week high / low
+//   rating:United_States           the sovereign rating score (AAA = 21), the S&P / Moody's / Fitch average
 //   fred:FEDFUNDS - fred:CPIAUCSL@yoy   the difference of two series, the second taken as of each date of the first
 // The API picks the recording; the transforms and differences are computed here. Nothing is filled in: a part that
 // is not recorded makes the whole series "missing", named exactly.
