@@ -54,6 +54,7 @@ const DEFAULTS: Record<string, Default> = {
   'yahoo.stocks.fundamentals': ref('Structured', 'Financial statements', 'Values', 'wh_values', 'ticker', 'stocks.fundamentals {ticker}', ['fundamentals', 'statements']),
   'yahoo.stocks.valuation': ref('Structured', 'Valuation', 'Values', 'wh_values', 'ticker', 'stocks.valuation {ticker}', ['valuation', 'ratios']),
   'yahoo.breadth.above_ma': ref('Structured', 'Market breadth', 'Values', 'wh_values', 'index', 'breadth.above_ma {index} {weeks}', ['breadth']),
+  'yahoo.breadth.new_highs_lows': ref('Structured', 'Market breadth', 'Values', 'wh_values', 'index', 'breadth.new_highs_lows {index} {weeks}', ['breadth', 'new highs', 'new lows']),
   'oanda_practice.candles': bars('auto'),
   // order and position books are about an instrument but are not its prices: Reference
   'oanda_practice.orderbook': ref('Structured', 'Order flow', 'Records', 'wh_records', 'instrument', 'orderbook {instrument}', ['order book', 'order flow']),

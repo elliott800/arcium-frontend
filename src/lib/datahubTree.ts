@@ -198,10 +198,11 @@ export const SYSTEM_BUNDLES: BundleDef[] = [
   { name: 'Yahoo Dollar index', source: 'yahoo', keys: keyIs('stocks.candles'), values: ['DX-Y.NYB'] },
   { name: 'Yahoo Fundamentals and valuation', source: 'yahoo', keys: keyIs('stocks.fundamentals', 'stocks.valuation') },
   { name: 'Yahoo Options', source: 'yahoo', keys: keyIs('options.chain') },
-  { name: 'Yahoo Market breadth', source: 'yahoo', keys: keyIs('breadth.above_ma') },
+  { name: 'Yahoo Market breadth', source: 'yahoo', keys: keyIs('breadth.above_ma', 'breadth.new_highs_lows') },
   { name: 'EDGAR Dow 30', source: 'sec_edgar', keys: keyIs('facts', 'filings', 'reports'), list: 'DIA' },
   { name: 'EDGAR Nasdaq 100', source: 'sec_edgar', keys: keyIs('facts', 'filings', 'reports'), list: 'QQQ' },
   { name: 'FRED Macro factors', source: 'fred', keys: keyIs('series') },
+  { name: 'Sovereign credit ratings', source: 'sovereign', keys: keyIs('rating') },
   { name: 'OANDA Currencies', source: 'oanda_practice', keys: keyIs('candles') },
   { name: 'OANDA Order and position books', source: 'oanda_practice', keys: keyIs('orderbook', 'positionbook') },
   { name: 'CFTC Positioning', source: 'cftc_cot', keys: keyIs('positions') },
@@ -213,7 +214,7 @@ export const SYSTEM_BUNDLES: BundleDef[] = [
 
 type Leaf = { p: Placed; node: DhNode };
 const SOURCE_LABEL: Record<string, string> = { webull_stocks: 'Webull', yahoo: 'Yahoo', sec_edgar: 'EDGAR', fred: 'FRED',
-  oanda_practice: 'OANDA', cftc_cot: 'CFTC', cboe: 'CBOE', holdings: 'Holdings', datahub: 'Datahub' };
+  oanda_practice: 'OANDA', cftc_cot: 'CFTC', cboe: 'CBOE', holdings: 'Holdings', datahub: 'Datahub', sovereign: 'Sovereign' };
 
 /** A leaf under another branch: the same item (so its Rates cell and checklist work), its own id. */
 const reLeaf = (prefix: string, x: Leaf): Leaf => ({ p: x.p, node: { ...x.node, id: `${prefix}/${x.node.id}` } });

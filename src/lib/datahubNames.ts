@@ -21,6 +21,8 @@ export const sourceAbout = (connection: string) => SOURCE_NAMES[connection]?.abo
 const KEY_NAMES: Record<string, string> = {
   candles: 'Price bars', 'stocks.candles': 'Price bars', 'etfs.candles': 'Price bars', 'options.chain': 'Option chain',
   'stocks.fundamentals': 'Fundamentals', 'stocks.valuation': 'Valuation', 'breadth.above_ma': 'Market breadth',
+  'breadth.new_highs_lows': 'New highs and lows', rating: 'Sovereign rating', 'stocks.earnings': 'Earnings estimates',
+  estimates: 'Earnings estimates',
   facts: 'Financial statements', filings: 'Filings', reports: 'Report text', series: 'Economic series',
   orderbook: 'Order book', positionbook: 'Position book', positions: 'Positioning', putcall: 'Put/call ratio',
   stats: 'Stock stats',
