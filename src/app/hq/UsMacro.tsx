@@ -20,7 +20,7 @@ interface FactorRow {
   bullish?: string; neutral?: string; bearish?: string;
   stats?: { average?: number; pct_at_or_below?: number; yoy_change?: number };
 }
-interface Chart { id: string; name: string; lines?: Line[]; needs?: string | null }
+interface Chart { id: string; name: string; lines?: Line[]; needs?: string | null; index?: number }
 interface MacroData {
   asof: string | null; years: number | 'max'; error?: string;
   readings: { readings?: Reading[] } | null;
@@ -199,6 +199,18 @@ function Factors({ data }: { data: NonNullable<MacroData['factors']> }) {
   );
 }
 
+// lines rebased to `base` at their common start (the latest first point among them), earlier points dropped
+function indexed(lines: Line[], base: number): Line[] {
+  const have = lines.filter(l => (l.points?.length ?? 0) > 1);
+  if (!have.length) return lines;
+  const start = Math.max(...have.map(l => l.points![0][0]));
+  return have.map(l => {
+    const pts = l.points!.filter(p => p[0] >= start);
+    const first = pts[0]?.[1];
+    return first ? { ...l, points: pts.map(p => [p[0], (p[1] / first) * base] as Pt) } : l;
+  });
+}
+
 function Charts({ data }: { data: NonNullable<MacroData['dashboard']> }) {
   return (
     <>{(data.sections ?? []).map(sec => (
@@ -208,7 +220,9 @@ function Charts({ data }: { data: NonNullable<MacroData['dashboard']> }) {
           {sec.charts.map(c => (
             <figure key={c.id} className={m.figure}>
               <figcaption>{c.name}</figcaption>
-              {c.lines?.some(l => (l.points?.length ?? 0) > 1) ? <LineChart lines={c.lines} /> : <p className={m.muted}>Not recorded yet.</p>}
+              {c.lines?.some(l => (l.points?.length ?? 0) > 1)
+                ? <LineChart lines={c.index ? indexed(c.lines, c.index) : c.lines} />
+                : <p className={m.muted}>Not recorded yet.</p>}
             </figure>
           ))}
         </div>
