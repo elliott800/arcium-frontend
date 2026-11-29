@@ -181,7 +181,7 @@ function StorageSection({ glance, reload }: { glance: Glance | null; reload: () 
         </div>
       )}
       {sp?.growth_by_connection && Object.keys(sp.growth_by_connection).length > 0 && (
-        <p className="empty-state">Biggest growth: {Object.entries(sp.growth_by_connection).map(([n, g]) => `${n} ${g} GB/yr`).join(' · ')}</p>
+        <p className="empty-state">Biggest growth: {Object.entries(sp.growth_by_connection).sort((a, b) => b[1] - a[1]).map(([n, g]) => `${n} ${g} GB/yr`).join(' · ')}</p>
       )}
       <div className="dhx-storage-form">
         <label className="builder-search">BUDGET (GB)<input className="builder-input" type="number" min={1} value={budget} onChange={e => setBudget(e.target.value)} /></label>
