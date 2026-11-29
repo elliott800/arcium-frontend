@@ -28,7 +28,7 @@ interface MacroData {
   dashboard: { sections?: { title: string; charts: Chart[] }[] } | null;
 }
 
-const TABS = ['Readings', 'Factors', 'Charts'] as const;
+const TABS = ['Charts', 'Factors', 'Readings'] as const;
 const LOOKBACKS = [['1', '1y'], ['5', '5y'], ['10', '10y'], ['20', '20y'], ['max', 'Max']] as const;
 const COLORS = ['#0b8fd0', '#e67e22', '#27ae60', '#8e44ad'];
 const REFRESH_MS = 5 * 60_000;
@@ -46,6 +46,19 @@ function Spark({ values }: { values: number[] }) {
   return <svg className={m.spark} viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden><polyline points={pts} /></svg>;
 }
 
+type Scale = { lo: number; hi: number };
+function scaleOf(pts: Pt[]): Scale {
+  let lo = Math.min(...pts.map(p => p[1])), hi = Math.max(...pts.map(p => p[1]));
+  if (lo === hi) { lo -= 1; hi += 1; }
+  const pad = (hi - lo) * 0.06;
+  return { lo: lo - pad, hi: hi + pad };
+}
+// two lines whose ranges barely overlap (SPY and VIX) get an axis each: the second line on the right
+function dualAxis(a: Scale, b: Scale): boolean {
+  const inter = Math.min(a.hi, b.hi) - Math.max(a.lo, b.lo);
+  return inter / Math.min(a.hi - a.lo, b.hi - b.lo) < 0.3;
+}
+
 function LineChart({ lines }: { lines: Line[] }) {
   const ref = useRef<SVGSVGElement>(null);
   const [hover, setHover] = useState<number | null>(null);    // a time
@@ -54,16 +67,19 @@ function LineChart({ lines }: { lines: Line[] }) {
     const all = drawn.flatMap(l => l.points!);
     if (!all.length) return null;
     const t0 = Math.min(...all.map(p => p[0])), t1 = Math.max(...all.map(p => p[0]));
-    let lo = Math.min(...all.map(p => p[1])), hi = Math.max(...all.map(p => p[1]));
-    if (lo === hi) { lo -= 1; hi += 1; }
-    const pad = (hi - lo) * 0.06;
-    return { t0, t1: t1 === t0 ? t0 + 1 : t1, lo: lo - pad, hi: hi + pad };
+    const scales = drawn.map(l => scaleOf(l.points!));
+    const dual = drawn.length === 2 && dualAxis(scales[0], scales[1]);
+    const left = dual ? scales[0] : scaleOf(all);
+    return { t0, t1: t1 === t0 ? t0 + 1 : t1, left, right: dual ? scales[1] : null };
   }, [drawn]);
   if (!box) return <p className={m.muted}>No data in this window.</p>;
-  const W = 600, H = 200, L = 58, R = 8, T = 10, B = 24;
+  const W = 600, H = 200, L = 58, R = box.right ? 58 : 8, T = 10, B = 24;
   const x = (t: number) => L + ((t - box.t0) / (box.t1 - box.t0)) * (W - L - R);
-  const y = (v: number) => T + (1 - (v - box.lo) / (box.hi - box.lo)) * (H - T - B);
-  const ticks = [box.lo, (box.lo + box.hi) / 2, box.hi];
+  const yOf = (sc: Scale) => (v: number) => T + (1 - (v - sc.lo) / (sc.hi - sc.lo)) * (H - T - B);
+  const yLeft = yOf(box.left);
+  const yFor = (i: number) => (box.right && i === 1 ? yOf(box.right) : yLeft);
+  const tickVals = (sc: Scale) => [sc.lo, (sc.lo + sc.hi) / 2, sc.hi];
+  const dec = (sc: Scale) => (Math.abs(sc.hi - sc.lo) < 10 ? 2 : 0);
   const near = (pts: Pt[], t: number) => pts.reduce((a, p) => (Math.abs(p[0] - t) < Math.abs(a[0] - t) ? p : a), pts[0]);
   const move = (e: React.MouseEvent) => {
     const r = ref.current?.getBoundingClientRect();
@@ -75,17 +91,23 @@ function LineChart({ lines }: { lines: Line[] }) {
     <div className={m.chartWrap}>
       <svg ref={ref} className={m.chart} viewBox={`0 0 ${W} ${H}`} onMouseMove={move} onMouseLeave={() => setHover(null)}
         role="img" aria-label={drawn.map(l => l.name).join(', ')}>
-        {ticks.map((v, i) => (
-          <g key={i}><line x1={L} x2={W - R} y1={y(v)} y2={y(v)} className={m.grid} />
-            <text x={L - 6} y={y(v) + 5} textAnchor="end" className={m.axis}>{fmt(v, Math.abs(box.hi - box.lo) < 10 ? 2 : 0)}</text></g>
+        {tickVals(box.left).map((v, i) => (
+          <g key={i}><line x1={L} x2={W - R} y1={yLeft(v)} y2={yLeft(v)} className={m.grid} />
+            <text x={L - 6} y={yLeft(v) + 5} textAnchor="end" className={m.axis}
+              style={box.right ? { fill: COLORS[0] } : undefined}>{fmt(v, dec(box.left))}</text></g>
         ))}
-        {box.lo < 0 && box.hi > 0 && <line x1={L} x2={W - R} y1={y(0)} y2={y(0)} className={m.zero} />}
+        {box.right && tickVals(box.right).map((v, i) => (
+          <text key={`r${i}`} x={W - R + 6} y={yOf(box.right!)(v) + 5} className={m.axis} style={{ fill: COLORS[1] }}>
+            {fmt(v, dec(box.right!))}</text>
+        ))}
+        {box.left.lo < 0 && box.left.hi > 0 && <line x1={L} x2={W - R} y1={yLeft(0)} y2={yLeft(0)} className={m.zero} />}
         <text x={L} y={H - 4} className={m.axis}>{new Date(box.t0).getFullYear()}</text>
         <text x={W - R} y={H - 4} textAnchor="end" className={m.axis}>{new Date(box.t1).getFullYear()}</text>
-        {drawn.map((l, i) => (
-          <polyline key={l.name} fill="none" stroke={COLORS[i % COLORS.length]} strokeWidth={1.5}
-            points={l.points!.map(p => `${x(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}`).join(' ')} />
-        ))}
+        {drawn.map((l, i) => {
+          const y = yFor(i);
+          return <polyline key={l.name} fill="none" stroke={COLORS[i % COLORS.length]} strokeWidth={1.5}
+            points={l.points!.map(p => `${x(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}`).join(' ')} />;
+        })}
         {hover !== null && <line x1={x(hover)} x2={x(hover)} y1={T} y2={H - B} className={m.cursor} />}
       </svg>
       <div className={m.legend}>
@@ -93,6 +115,7 @@ function LineChart({ lines }: { lines: Line[] }) {
           const p = hover !== null ? near(l.points!, hover) : l.points![l.points!.length - 1];
           return (
             <span key={l.name}><i style={{ background: COLORS[i % COLORS.length] }} />{label(l.name)}
+              {box.right && <small>({i === 0 ? 'left' : 'right'})</small>}
               <b>{fmt(p[1])}{l.units && !/^[a-z]/i.test(l.units) ? l.units : l.units ? ` ${l.units}` : ''}</b>
               <small>{day(p[0])}</small></span>
           );
@@ -192,7 +215,7 @@ function Charts({ data }: { data: NonNullable<MacroData['dashboard']> }) {
 }
 
 export default function UsMacro() {
-  const [tab, setTab] = useState<(typeof TABS)[number]>('Readings');
+  const [tab, setTab] = useState<(typeof TABS)[number]>('Charts');
   const [years, setYears] = useState<string>('10');
   const [data, setData] = useState<MacroData | null>(null);
   const [err, setErr] = useState('');
