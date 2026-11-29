@@ -12,7 +12,7 @@ export interface Split { kind: 'split'; id: string; dir: 'row' | 'col'; sizes: n
 export type Node = View | Split;
 export interface Floating { app: string; x: number; y: number; w: number; h: number }
 export interface Space { root: Node; floating: Floating[]; locked: boolean }
-export interface Prefs { v: 2; current: string; default: string; spaces: Record<string, Space> }
+export interface Prefs { v: 2; home: number; current: string; default: string; spaces: Record<string, Space> }
 
 export const HOME = 'Home';
 const uid = () => Math.random().toString(36).slice(2, 10);
@@ -22,9 +22,11 @@ export const view = (tabs: string[] = [], locked = false): View => ({ kind: 'vie
 export const split = (dir: 'row' | 'col', children: Node[], sizes?: number[]): Split =>
   ({ kind: 'split', id: uid(), dir, children, sizes: sizes ?? children.map(() => 1 / children.length) });
 
-/** Arcium's Home: its welcome anchored on the left, the clock and notes stacked on the right. */
+/** The Home workspace, Arcium's preset and the default one: the welcome on the left, the Data Hub and the Discord Hub
+ *  stacked on the right. HOME_VERSION goes up when it changes, so a saved Home from before is replaced by it. */
+export const HOME_VERSION = 2;
 export const homeSpace = (): Space => ({
-  root: split('row', [view(['home'], true), split('col', [view(['clock']), view(['notes'])], [0.4, 0.6])], [0.66, 0.34]),
+  root: split('row', [view(['welcome']), split('col', [view(['datahub']), view(['discordhub'])])], [0.6, 0.4]),
   floating: [], locked: false,
 });
 export const blankSpace = (): Space => ({ root: view(), floating: [], locked: false });
@@ -155,7 +157,7 @@ export function readPrefs(v: unknown): Prefs {
   if (o.v === 2) {
     for (const [k, x] of Object.entries(obj(o.spaces)).slice(0, 30)) { const sp = readSpace(x); if (sp) spaces[k.slice(0, 40)] = sp; }
   }
-  if (!spaces[HOME]) spaces[HOME] = homeSpace();
+  if (!spaces[HOME] || o.home !== HOME_VERSION) spaces[HOME] = homeSpace();
   const pick = (n: unknown) => typeof n === 'string' && n in spaces ? n : HOME;
-  return { v: 2, current: pick(o.current), default: pick(o.default), spaces };
+  return { v: 2, home: HOME_VERSION, current: pick(o.current), default: pick(o.default), spaces };
 }

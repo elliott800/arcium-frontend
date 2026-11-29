@@ -2,8 +2,8 @@
 
 // /hq: the workspace manager of the new Arcium frontend (the model is ./model.ts, the app windows ./apps.tsx).
 //
-//   top bar    far left: the person · the control panel button (four squares in a circle) · far right: the
-//              workspace menu (Home and the person's own; ✓ is the one signing in opens; new, save as, delete, reset)
+//   top bar    far left: the workspace menu (Home, Arcium's preset, and the person's own; ✓ is the one signing in
+//              opens; new, save as, delete, reset) and the control panel button (four squares in a circle) · far right: the person
 //   grid       views split in rows and columns; drag the gaps to resize; each view holds app windows as tabs; its
 //              padlock anchors them there (no closing, moving or replacing); an empty view offers an app to open
 //   floating   app windows hovering over the grid: move by the title, resize by the corner
@@ -329,14 +329,6 @@ export default function Workspace({ name, initial }: { name: string; initial: un
     <div className={s.frame}>
       {/* ── top bar ── */}
       <header className={s.top}>
-        <div className={s.who}>
-          <span className={s.avatar} aria-hidden="true">{name.slice(0, 1).toUpperCase()}</span>
-          <strong>{name}</strong>
-          <SignOut className={s.link} />
-        </div>
-        <button type="button" className={s.controlBtn} title="Control panel" aria-label="Control panel"
-          aria-pressed={sp.floating.some(f => f.app === CONTROL) || !!viewOf(sp, CONTROL)} onClick={toggleControl}><ControlIcon /></button>
-        <span className={s.grow} />
         <div className={s.wsMenu}>
           <button type="button" className={s.wsBtn} aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu(m => !m)}>
             <span className={s.label}>Workspace</span><strong>{prefs.current}</strong><span aria-hidden="true">▾</span>
@@ -361,6 +353,14 @@ export default function Workspace({ name, initial }: { name: string; initial: un
                 : <button type="button" role="menuitem" onClick={remove}>Delete “{prefs.current}”</button>}
             </div>
           )}
+        </div>
+        <button type="button" className={s.controlBtn} title="Control panel" aria-label="Control panel"
+          aria-pressed={sp.floating.some(f => f.app === CONTROL) || !!viewOf(sp, CONTROL)} onClick={toggleControl}><ControlIcon /></button>
+        <span className={s.grow} />
+        <div className={s.who}>
+          <span className={s.avatar} aria-hidden="true">{name.slice(0, 1).toUpperCase()}</span>
+          <strong>{name}</strong>
+          <SignOut className={s.link} />
         </div>
       </header>
 

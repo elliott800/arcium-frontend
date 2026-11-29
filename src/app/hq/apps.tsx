@@ -11,8 +11,8 @@ import s from './hq.module.css';
 
 export interface AppDef { id: string; title: string; summary: string; Body?: () => React.ReactNode }
 
-// ── Home: Arcium's own content ──
-function Home() {
+// ── Welcome: Arcium's own content, in the Home workspace ──
+function Welcome() {
   return (
     <div className={s.prose}>
       <h1>Welcome to Arcium</h1>
@@ -25,7 +25,7 @@ function Home() {
           workspace’s edges for a whole row or column. Drop anywhere else and it floats.</li>
         <li><strong>Resize</strong> views by dragging the gaps between them; floating windows by their corner.</li>
         <li><strong>Lock</strong> a panel (its padlock) to anchor its apps there: they can’t be closed or dragged out, though you can still add tabs to it. Or lock the whole layout from the control panel.</li>
-        <li><strong>Workspaces</strong> (top right): save this arrangement under a name and tick the one to open when you sign in.</li>
+        <li><strong>Workspaces</strong> (top left): save this arrangement under a name and tick the one to open when you sign in.</li>
       </ul>
       <p className={s.muted}><Link href="/about">About Arcium Signals</Link></p>
     </div>
@@ -109,7 +109,7 @@ const SERVICES: AppDef[] = [
 export const CONTROL = 'control';
 export const APPS: AppDef[] = [
   { id: CONTROL, title: 'Control panel', summary: 'Open app windows, choose a layout, lock the layout.' },
-  { id: 'home', title: 'Home', summary: 'Arcium’s welcome and how the workspace works.', Body: Home },
+  { id: 'welcome', title: 'Welcome', summary: 'Arcium’s welcome and how the workspace works.', Body: Welcome },
   ...SERVICES,
   { id: 'notes', title: 'Notes', summary: 'A scratch pad kept in this browser.', Body: Notes },
   { id: 'clock', title: 'Clock', summary: 'The local time.', Body: Clock },
