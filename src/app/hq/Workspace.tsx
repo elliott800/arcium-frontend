@@ -244,9 +244,12 @@ export default function Workspace({ name, initial }: { name: string; initial: un
   const body = (app: string) => {
     if (app !== CONTROL) { const B = APPS.find(a => a.id === app)?.Body; return B ? <B /> : null; }
     return (
+      // its shape picks the arrangement (hq.module.css, container queries): a wide, short strip (docked along the top or
+      // bottom) is one row that scrolls sideways; anything else (docked left or right, floating) a list that scrolls down
       <div className={s.control}>
+        <section className={s.cpGroup}>
         <h3>App windows</h3>
-        <ul>
+        <ul className={s.cpApps}>
           {APPS.filter(a => a.id !== CONTROL).map(a => {
             const v = viewOf(sp, a.id), floating = sp.floating.some(f => f.app === a.id);
             const state = v ? (v.locked ? 'locked in the grid' : 'in the grid') : floating ? 'floating' : '';
@@ -260,6 +263,8 @@ export default function Workspace({ name, initial }: { name: string; initial: un
             );
           })}
         </ul>
+        </section>
+        <section className={s.cpGroup}>
         <h3>Layout</h3>
         <div className={s.presets}>
           {PRESETS.map(p => (
@@ -270,6 +275,7 @@ export default function Workspace({ name, initial }: { name: string; initial: un
           <input type="checkbox" checked={sp.locked} onChange={e => update(sp => ({ ...sp, locked: e.target.checked }))} />
           Lock the layout <small>(no snapping, splitting or resizing; windows still float)</small>
         </label>
+        </section>
       </div>
     );
   };

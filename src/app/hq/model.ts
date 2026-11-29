@@ -3,7 +3,7 @@
 // preferences (key `hq`) as Prefs: every workspace by name, the one in use, and the one signing in opens. A workspace's
 // arrangement is kept as it changes; `saved` holds the layout its Save layout button last saved, to revert to.
 
-import { isApp } from './apps';
+import { CONTROL, isApp } from './apps';
 
 // ── types ──
 export type Side = 'n' | 's' | 'e' | 'w';
@@ -63,14 +63,18 @@ const sideFirst = (z: Side) => z === 'n' || z === 'w';
 export const updateNode = (sp: Space, id: string, f: (n: Node) => Node): Space => ({ ...sp, root: mapNode(sp.root, id, f) });
 
 /** Take an app window out of wherever it is (a view's tabs or the floating windows); its view stays, maybe empty. */
-export function takeOut(sp: Space, app: string): Space {
+/** Takes an app window out of wherever it is. A panel it leaves empty goes too (unless it is `keep`, the panel it is
+ *  being docked into, or the only one), so dragging a window away never leaves a blank strip behind. */
+export function takeOut(sp: Space, app: string, keep?: string): Space {
+  const emptied = views(sp.root).find(v => v.tabs.length === 1 && v.tabs[0] === app);
   const strip = (n: Node): Node => {
     if (n.kind === 'split') return { ...n, children: n.children.map(strip) };
     if (!n.tabs.includes(app)) return n;
     const tabs = n.tabs.filter(t => t !== app);
     return { ...n, tabs, active: n.active === app ? tabs[tabs.length - 1] ?? null : n.active };
   };
-  return { ...sp, root: strip(sp.root), floating: sp.floating.filter(f => f.app !== app) };
+  const out = { ...sp, root: strip(sp.root), floating: sp.floating.filter(f => f.app !== app) };
+  return emptied && emptied.id !== keep ? removeView(out, emptied.id) : out;
 }
 
 export function float(sp: Space, app: string, at: { x: number; y: number; w?: number; h?: number }): Space {
@@ -81,12 +85,14 @@ export function float(sp: Space, app: string, at: { x: number; y: number; w?: nu
 
 /** Snap an app window into a view ('root': the whole workspace's edge): the centre adds it as a tab, a side splits. */
 export function dock(sp: Space, app: string, target: string, zone: Zone): Space {
-  const o = takeOut(sp, app);
+  const o = takeOut(sp, app, target);
   if (target === 'root') {
     if (zone === 'c') return o;
     const nv = view([app]);
     const first = sideFirst(zone);
-    return { ...o, root: split(sideDir(zone), first ? [nv, o.root] : [o.root, nv], first ? [0.3, 0.7] : [0.7, 0.3]) };
+    // the control panel docks as a slim strip (a row of tabs along the top or bottom, a column down a side)
+    const part = app === CONTROL ? (sideDir(zone) === 'col' ? 0.2 : 0.24) : 0.3;
+    return { ...o, root: split(sideDir(zone), first ? [nv, o.root] : [o.root, nv], first ? [part, 1 - part] : [1 - part, part]) };
   }
   return updateNode(o, target, n => {
     if (n.kind !== 'view') return n;

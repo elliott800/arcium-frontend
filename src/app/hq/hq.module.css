@@ -69,7 +69,7 @@
   background: none; color: #8a94a3; cursor: pointer; font-size: 16px; }
 .icon:hover { background: #e6eaee; color: #1d2430; }
 .iconOn { color: #0b8fd0; }
-.viewBody { flex: 1; overflow: auto; padding: 12px; min-height: 0; }
+.viewBody { flex: 1; overflow: auto; padding: 12px; min-height: 0; container: body / size; }
 .empty { height: 100%; display: grid; place-content: center; gap: 8px; text-align: center; color: #6b7685; }
 .empty p { margin: 0; }
 .empty select { padding: 5px 8px; border: 1px solid #dde2e8; border-radius: 6px; background: #fff; font: inherit; }
@@ -80,7 +80,7 @@
 .dragging { opacity: .6; pointer-events: none; }
 .floatHead { flex: none; display: flex; align-items: center; gap: 4px; padding: 5px 6px 5px 12px; border-bottom: 1px solid #e4e8ed;
   background: #f7f9fb; cursor: grab; user-select: none; touch-action: none; }
-.floatBody { flex: 1; overflow: auto; padding: 12px; min-height: 0; }
+.floatBody { flex: 1; overflow: auto; padding: 12px; min-height: 0; container: body / size; }
 .x { width: 26px; height: 26px; border: 0; background: none; font-size: 18px; color: #6b7685; cursor: pointer; border-radius: 4px; }
 .x:hover { background: #eef1f4; color: #1d2430; }
 
@@ -116,7 +116,19 @@
 
 /* ── the control panel ── */
 .control h3 { margin: 4px 0 8px; font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: #6b7685; }
-.control h3 + ul { margin-bottom: 16px; }
+.cpGroup + .cpGroup { margin-top: 16px; }
+/* docked along the top or bottom (a wide, short strip): one row, scrolling sideways; the apps are compact tabs */
+@container body (orientation: landscape) and (max-height: 260px) {
+  .control { display: flex; gap: 20px; height: 100%; overflow-x: auto; overflow-y: hidden; align-items: stretch; }
+  .cpGroup { flex: none; display: flex; flex-direction: column; min-height: 0; }
+  .cpGroup + .cpGroup { margin-top: 0; padding-left: 20px; border-left: 1px solid #e4e8ed; }
+  .control h3 { margin: 0 0 6px; }
+  .control .cpApps { display: flex; gap: 6px; flex-wrap: nowrap; }
+  .control .cpApps li { flex: none; padding: 6px 12px; white-space: nowrap; }
+  .control .cpApps li small { display: none; }
+  .presets { flex-wrap: nowrap; margin-bottom: 8px; }
+  .check small { display: none; }
+}
 .control ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .control li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 7px 10px;
   border: 1px solid #e4e8ed; border-radius: 8px; }
