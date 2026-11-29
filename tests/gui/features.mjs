@@ -68,14 +68,23 @@ export const SHELL = [
       if (!(await menuValues(t)).includes('planned.model-tracker')) throw new Error('All did not restore it');
       await t.click('.ws-panel button:has-text("Done")');
     } },
-  { id: 'shell.workspaces', area: 'Shell', name: 'A workspace can be saved under a name',
+  { id: 'shell.workspaces', area: 'Shell', name: 'A workspace can be saved under a name and set to open at sign-in',
     run: async t => {
+      const menu = '.ws-workspaces > button';
+      await t.click(menu);
+      await t.see('.ws-ws-row:has-text("Home")', 'Home workspace');
       t.page.once('dialog', d => d.accept('GUI test'));
-      await t.click('.ws-panel button:has-text("Save as")');
-      const names = await t.page.$$eval('.ws-panel select', s => [...s[1].options].map(o => o.value));
-      if (!names.includes('GUI test')) throw new Error(`workspaces: ${names}`);
+      await t.click('.ws-workspaces .ws-pop button:has-text("Save as")');
+      await t.click(menu);
+      await t.see('.ws-ws-row:has-text("GUI test")', 'saved workspace');
+      await t.click('.ws-ws-row:has-text("GUI test") input');
+      if (!(await t.page.isChecked('.ws-ws-row:has-text("GUI test") input'))) throw new Error('default not checked');
       t.page.once('dialog', d => d.accept());
-      await t.click('.ws-panel button:has-text("Delete")');
+      await t.click('.ws-workspaces .ws-pop button:has-text("Delete")');
+      await t.click(menu);
+      if (await t.page.$('.ws-ws-row:has-text("GUI test")')) throw new Error('workspace not deleted');
+      if (!(await t.page.isChecked('.ws-ws-row:has-text("Home") input'))) throw new Error('default did not fall back to Home');
+      await t.click(menu);
     } },
   { id: 'shell.account', area: 'Shell', name: 'The account menu offers sign-out',
     run: async t => { await t.click('.ws-avatar'); await t.see('.ws-pop button:has-text("Sign out")', 'Sign out'); await t.click('.ws-avatar'); } },

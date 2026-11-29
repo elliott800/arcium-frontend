@@ -1,4 +1,4 @@
-// The workspace with nothing open: every dashboard this person may open, by group, one click away.
+// Home, the workspace home (Arcium's content): every dashboard this person may open, by group, one click away.
 
 import { cookies } from 'next/headers';
 import { SESSION_COOKIE, userFromToken } from '@/lib/auth';
@@ -9,7 +9,7 @@ export default async function WorkspaceHome() {
   const mine = MODULES.filter(m => user && mayOpen(m, { role: user.role, portal: true }));
   return (
     <div className="m-page">
-      <div className="m-head"><h1>Workspace</h1><p>Open a dashboard from the panel, or pick one here.</p></div>
+      <div className="m-head"><h1>Home</h1><p>Arcium’s workspace: every dashboard you can open, by group. Open one here or from the panel; switch workspaces, or choose the one you sign in to, from the menu at the top right.</p></div>
       {GROUPS.map(g => {
         const ms = mine.filter(m => m.group === g);
         return ms.length ? (

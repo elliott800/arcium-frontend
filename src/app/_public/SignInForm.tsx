@@ -1,6 +1,7 @@
 'use client';
 
-// Public pages: the sign-in form (username or email and password), used by the sign-in page.
+// Public pages: the sign-in form (username or email and password) and the Admin button (the owner's passkey), used by
+// the sign-in page.
 
 import { useEffect, useState, type FormEvent } from 'react';
 import { BASE, postJson } from './Shell';
@@ -9,8 +10,13 @@ import t from './theme.module.css';
 
 export interface SignedIn { username: string; email: string; role: string; portal: boolean }
 
-/** The Admin button (a passkey saved on this device: one click), then username-or-email and password; calls
- *  onSignedIn once the session cookie is set. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the login route's JSON reply
+function remember(data: Record<string, any>): SignedIn {
+  try { sessionStorage.setItem('arcium_user', JSON.stringify({ username: data.username, email: data.email, role: data.role })); } catch {}
+  return { username: data.username, email: data.email, role: data.role, portal: !!data.portal };
+}
+
+/** Username-or-email and password; calls onSignedIn once the session cookie is set. */
 export function SignInForm({ onSignedIn, signupOpen }: { onSignedIn: (u: SignedIn) => void; signupOpen?: boolean }) {
   const [login, setLogin] = useState('');
   const [password, setPassword] = useState('');
@@ -18,23 +24,9 @@ export function SignInForm({ onSignedIn, signupOpen }: { onSignedIn: (u: SignedI
   const [notice, setNotice] = useState('');
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
-  const [keys, setKeys] = useState(false);
-  useEffect(() => { setKeys(passkeysSupported()); }, []);
-
-  async function withKey() {
-    setError(''); setNotice(''); setCode('');
-    setBusy(true);
-    const { ok, data } = await passkeySignIn();
-    setBusy(false);
-    if (!ok) { setError(data.error ?? 'Something went wrong.'); setCode(data.code ?? ''); return; }
-    signedIn(data);
-  }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the login route's JSON reply
-  function signedIn(data: Record<string, any>) {
-    try { sessionStorage.setItem('arcium_user', JSON.stringify({ username: data.username, email: data.email, role: data.role })); } catch {}
-    onSignedIn({ username: data.username, email: data.email, role: data.role, portal: !!data.portal });
-  }
+  function signedIn(data: Record<string, any>) { onSignedIn(remember(data)); }
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -55,13 +47,6 @@ export function SignInForm({ onSignedIn, signupOpen }: { onSignedIn: (u: SignedI
 
   return (
     <>
-      {keys && (
-        <div className={t.keyBox}>
-          <button type="button" className={`${t.btn} ${t.primary}`} onClick={withKey} disabled={busy}>Admin</button>
-          <p>One click with the Arcium key saved on this device. No key yet? Sign in below, then save one from your account page.</p>
-          <div className={t.or}><span>or sign in with your password</span></div>
-        </div>
-      )}
       <form onSubmit={submit}>
         <label htmlFor="login">Username or email</label>
         <input id="login" type="text" autoComplete="username" autoCapitalize="none" spellCheck={false}
@@ -81,5 +66,34 @@ export function SignInForm({ onSignedIn, signupOpen }: { onSignedIn: (u: SignedI
         {signupOpen && <a href={`${BASE}/signup`}>Create an Arcium account</a>}
       </div>
     </>
+  );
+}
+
+/** The Admin button: one click with the passkey saved on this device (shown only where passkeys work); calls
+ *  onSignedIn once the session cookie is set. */
+export function AdminKeySignIn({ onSignedIn }: { onSignedIn: (u: SignedIn) => void }) {
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [keys, setKeys] = useState(false);
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- browser-only
+  useEffect(() => { setKeys(passkeysSupported()); }, []);
+
+  async function withKey() {
+    setError('');
+    setBusy(true);
+    const { ok, data } = await passkeySignIn();
+    setBusy(false);
+    if (!ok) { setError(data.error ?? 'Something went wrong.'); return; }
+    onSignedIn(remember(data));
+  }
+
+  if (!keys) return null;
+  return (
+    <div className={t.keyBox}>
+      <div className={t.or}><span>owner</span></div>
+      <button type="button" className={`${t.btn} ${t.primary}`} onClick={withKey} disabled={busy}>Admin</button>
+      <p>One click with the Arcium key saved on this device. No key yet? Sign in above, then save one from your account page.</p>
+      <div className={t.error} role="alert">{error}</div>
+    </div>
   );
 }

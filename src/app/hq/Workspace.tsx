@@ -1,0 +1,370 @@
+'use client';
+
+// /hq: the workspace manager of the new Arcium frontend (the model is ./model.ts, the app windows ./apps.tsx).
+//
+//   top bar    far left: the person · the control panel button (four squares in a circle) · far right: the
+//              workspace menu (Home and the person's own; ✓ is the one signing in opens; new, save as, delete, reset)
+//   grid       views split in rows and columns; drag the gaps to resize; each view holds app windows as tabs; its
+//              padlock anchors them there (no closing, moving or replacing); an empty view offers an app to open
+//   floating   app windows hovering over the grid: move by the title, resize by the corner
+//   snapping   while a window or a tab is dragged, every view shows targets (centre: a tab here; N/S/E/W: split
+//              this view) and the workspace edges show N/S/E/W (a whole row or column)
+//   control    open app windows, pick a preset layout, lock the whole layout
+//
+// Signing in lands on /hq?start=1, which opens the default workspace. Everything is saved to the user's preferences.
+
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { APPS, CONTROL, appTitle } from './apps';
+import {
+  HOME, PRESETS, applyPreset, blankSpace, dock, float, homeSpace, isLocked, readPrefs, removeView, takeOut,
+  updateNode, viewOf, views, type Node, type Prefs, type Side, type Space, type Split, type View, type Zone,
+} from './model';
+import { SignOut } from './SignOut';
+import s from './hq.module.css';
+
+const SIDES: { z: Side; label: string; name: string }[] = [
+  { z: 'n', label: 'N', name: 'North' }, { z: 'w', label: 'W', name: 'West' },
+  { z: 'e', label: 'E', name: 'East' }, { z: 's', label: 'S', name: 'South' },
+];
+
+// ── icons ──
+function ControlIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+      <circle cx="12" cy="12" r="10.5" fill="none" stroke="currentColor" strokeWidth="1.6" />
+      {[[7, 7], [12.8, 7], [7, 12.8], [12.8, 12.8]].map(([x, y]) => <rect key={`${x}${y}`} x={x} y={y} width="4.2" height="4.2" rx=".8" fill="currentColor" />)}
+    </svg>
+  );
+}
+function LockIcon({ on }: { on: boolean }) {
+  return (
+    <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2">
+      <rect x="5" y="11" width="14" height="10" rx="2" />
+      <path d={on ? 'M8 11V7a4 4 0 0 1 8 0v4' : 'M8 11V7a4 4 0 0 1 7.5-2'} />
+    </svg>
+  );
+}
+
+export default function Workspace({ name, initial }: { name: string; initial: unknown }) {
+  const [prefs, setPrefs] = useState<Prefs>(() => readPrefs(initial));
+  const sp = prefs.spaces[prefs.current];
+  const [focus, setFocus] = useState<string | null>(null);
+  const [menu, setMenu] = useState(false);
+  const [drag, setDrag] = useState<{ app: string; over: string | null } | null>(null);
+  const stage = useRef<HTMLDivElement>(null);
+  const targets = useRef(new Map<string, HTMLElement>());
+  const target = (key: string) => (el: HTMLElement | null) => { if (el) targets.current.set(key, el); else targets.current.delete(key); };
+  const spRef = useRef(sp);
+  useEffect(() => { spRef.current = sp; }, [sp]);
+
+  const update = useCallback((f: (sp: Space) => Space) =>
+    setPrefs(p => ({ ...p, spaces: { ...p.spaces, [p.current]: f(p.spaces[p.current]) } })), []);
+
+  // ── signing in (/hq?start=1): the default workspace ──
+  useEffect(() => {
+    if (!new URLSearchParams(window.location.search).has('start')) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- browser-only (the address)
+    setPrefs(p => ({ ...p, current: p.default }));
+    window.history.replaceState(null, '', '/hq');
+  }, []);
+
+  // ── saving: debounced, whenever anything changes ──
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) { first.current = false; return; }
+    const t = setTimeout(() => {
+      fetch('/api/user-preferences', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ hq: prefs }) }).catch(() => {});
+    }, 600);
+    return () => clearTimeout(t);
+  }, [prefs]);
+
+  // ── app windows ──
+  const nextSpot = (sp: Space) => ({ x: 60 + (sp.floating.length % 6) * 28, y: 30 + (sp.floating.length % 6) * 28 });
+  const floatApp = (app: string) => update(sp => float(sp, app, nextSpot(sp)));
+  const closeApp = (app: string) => update(sp => takeOut(sp, app));
+  const activate = (v: View, app: string) => update(sp => updateNode(sp, v.id, n => n.kind === 'view' ? { ...n, active: app } : n));
+  /** Snap into the view in focus (else the first open one), as a tab; with none, a new column on the right. */
+  const dockApp = (app: string) => update(sp => {
+    const open = views(sp.root).filter(v => !v.locked);
+    const into = open.find(v => v.id === focus) ?? open.find(v => !v.tabs.length) ?? open[0];
+    return into ? dock(sp, app, into.id, 'c') : dock(sp, app, 'root', 'e');
+  });
+  const toggleControl = () => {
+    const v = viewOf(sp, CONTROL);
+    if (v) { activate(v, CONTROL); setFocus(v.id); return; }
+    if (sp.floating.some(f => f.app === CONTROL)) closeApp(CONTROL); else floatApp(CONTROL);
+  };
+
+  // ── dragging: a floating window by its title, or a tab out of its view (it floats, then follows) ──
+  const hit = (x: number, y: number) => {
+    for (const [key, el] of targets.current) {
+      const r = el.getBoundingClientRect();
+      if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return key;
+    }
+    return null;
+  };
+  const follow = (app: string, offX: number, offY: number) => {
+    const st = stage.current!.getBoundingClientRect();
+    setDrag({ app, over: null });
+    const move = (ev: PointerEvent) => {
+      const x = Math.max(-200, Math.min(st.width - 80, ev.clientX - st.left - offX));
+      const y = Math.max(0, Math.min(st.height - 30, ev.clientY - st.top - offY));
+      update(sp => ({ ...sp, floating: sp.floating.map(f => f.app === app ? { ...f, x, y } : f) }));
+      setDrag({ app, over: spRef.current.locked ? null : hit(ev.clientX, ev.clientY) });
+    };
+    const up = (ev: PointerEvent) => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      const key = spRef.current.locked ? null : hit(ev.clientX, ev.clientY);
+      setDrag(null);
+      if (key) {
+        const [where, zone] = key.split('|');
+        update(sp => dock(sp, app, where, zone as Zone));
+      }
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
+  const titleDown = (app: string, e: React.PointerEvent<HTMLElement>) => {
+    if (e.button !== 0 || (e.target as HTMLElement).closest('button')) return;
+    e.preventDefault();
+    const box = (e.currentTarget.parentElement as HTMLElement).getBoundingClientRect();
+    update(sp => ({ ...sp, floating: [...sp.floating.filter(f => f.app !== app), sp.floating.find(f => f.app === app)!] }));  // to the top
+    follow(app, e.clientX - box.left, e.clientY - box.top);
+  };
+  const tabDown = (v: View, app: string, e: React.PointerEvent<HTMLElement>) => {
+    if (e.button !== 0 || v.locked || sp.locked || (e.target as HTMLElement).closest('[data-act]')) return;
+    const sx = e.clientX, sy = e.clientY;
+    const stop = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', stop); };
+    const move = (ev: PointerEvent) => {
+      if (Math.hypot(ev.clientX - sx, ev.clientY - sy) < 6) return;
+      stop();
+      const st = stage.current!.getBoundingClientRect();
+      update(sp => float(sp, app, { x: ev.clientX - st.left - 80, y: ev.clientY - st.top - 14 }));
+      follow(app, 80, 14);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', stop);
+  };
+  /** A floating window's size, after its corner is dragged. */
+  const resized = (app: string, el: HTMLElement) => {
+    const w = el.offsetWidth, h = el.offsetHeight;
+    update(sp => ({ ...sp, floating: sp.floating.map(f => f.app === app && (f.w !== w || f.h !== h) ? { ...f, w, h } : f) }));
+  };
+
+  // ── resizing the grid: drag the gap between two cells ──
+  const gapDown = (n: Split, i: number, e: React.PointerEvent<HTMLElement>) => {
+    if (sp.locked) return;
+    e.preventDefault();
+    const box = (e.currentTarget.parentElement as HTMLElement).getBoundingClientRect();
+    const total = n.dir === 'row' ? box.width : box.height;
+    const start = n.dir === 'row' ? e.clientX : e.clientY;
+    const pair = n.sizes[i] + n.sizes[i + 1];
+    const move = (ev: PointerEvent) => {
+      const d = ((n.dir === 'row' ? ev.clientX : ev.clientY) - start) / total;
+      const a = Math.min(pair - 0.06, Math.max(0.06, n.sizes[i] + d));
+      const sizes = n.sizes.map((x, j) => j === i ? a : j === i + 1 ? pair - a : x);
+      update(sp => updateNode(sp, n.id, m => m.kind === 'split' ? { ...m, sizes } : m));
+    };
+    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
+
+  // ── workspaces ──
+  const switchTo = (n: string) => { setMenu(false); setFocus(null); setPrefs(p => ({ ...p, current: n })); };
+  const askName = (suggest: string) => {
+    const n = window.prompt('Name the workspace:', suggest)?.trim().slice(0, 40);
+    if (!n) return null;
+    if (n.toLowerCase() === HOME.toLowerCase()) { window.alert(`"${HOME}" is Arcium's workspace; choose another name.`); return null; }
+    if (n in prefs.spaces && !window.confirm(`Replace the workspace "${n}"?`)) return null;
+    return n;
+  };
+  const saveAs = () => { setMenu(false); const n = askName(''); if (n) setPrefs(p => ({ ...p, current: n, spaces: { ...p.spaces, [n]: p.spaces[p.current] } })); };
+  const newBlank = () => { setMenu(false); const n = askName(''); if (n) setPrefs(p => ({ ...p, current: n, spaces: { ...p.spaces, [n]: blankSpace() } })); };
+  const remove = () => {
+    setMenu(false);
+    if (prefs.current === HOME || !window.confirm(`Delete the workspace "${prefs.current}"?`)) return;
+    setPrefs(p => {
+      const spaces = { ...p.spaces }; delete spaces[p.current];
+      return { ...p, spaces, current: HOME, default: p.default === p.current ? HOME : p.default };
+    });
+  };
+  const resetHome = () => { setMenu(false); if (window.confirm('Put Home back to Arcium’s layout?')) setPrefs(p => ({ ...p, spaces: { ...p.spaces, [HOME]: homeSpace() } })); };
+  const names = [HOME, ...Object.keys(prefs.spaces).filter(n => n !== HOME)];
+
+  // ── what an app window shows ──
+  const body = (app: string) => {
+    if (app !== CONTROL) { const B = APPS.find(a => a.id === app)?.Body; return B ? <B /> : null; }
+    return (
+      <div className={s.control}>
+        <h3>App windows</h3>
+        <ul>
+          {APPS.filter(a => a.id !== CONTROL).map(a => {
+            const v = viewOf(sp, a.id), floating = sp.floating.some(f => f.app === a.id);
+            const state = v ? (v.locked ? 'locked in the grid' : 'in the grid') : floating ? 'floating' : '';
+            return (
+              <li key={a.id}>
+                <div><strong>{a.title}</strong>{state && <em> {state}</em>}<small>{a.summary}</small></div>
+                <div className={s.row}>
+                  <button type="button" className={s.btn} disabled={!!v?.locked} onClick={() => floatApp(a.id)}>Float</button>
+                  <button type="button" className={s.btnGhost} disabled={!!v?.locked || sp.locked} onClick={() => dockApp(a.id)}>Snap in</button>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+        <h3>Layout</h3>
+        <div className={s.presets}>
+          {PRESETS.map(p => (
+            <button key={p.id} type="button" className={s.btnGhost} disabled={sp.locked} onClick={() => update(sp => applyPreset(sp, p.build))}>{p.label}</button>
+          ))}
+        </div>
+        <label className={s.check}>
+          <input type="checkbox" checked={sp.locked} onChange={e => update(sp => ({ ...sp, locked: e.target.checked }))} />
+          Lock the layout <small>(no snapping, splitting or resizing; windows still float)</small>
+        </label>
+      </div>
+    );
+  };
+
+  // ── a guide of snap targets over a view, while dragging ──
+  const preview = (key: string | null | undefined, id: string) =>
+    key?.startsWith(`${id}|`) ? <div className={`${s.preview} ${s[`pv_${key.split('|')[1]}`]}`} aria-hidden="true" /> : null;
+  const guide = (v: View) => (
+    <div className={s.guide} aria-hidden="true">
+      {(['n', 'w', 'c', 'e', 's'] as Zone[]).filter(z => z !== 'c' || !v.locked).map(z => (
+        <div key={z} ref={target(`${v.id}|${z}`)} className={`${s.g} ${s[`g_${z}`]}${drag?.over === `${v.id}|${z}` ? ` ${s.gOn}` : ''}`}>
+          {z === 'c' ? '+' : z.toUpperCase()}
+        </div>
+      ))}
+    </div>
+  );
+
+  // ── the grid ──
+  const renderView = (v: View) => {
+    const on = v.active ?? v.tabs[0];
+    const free = !v.locked && !sp.locked;
+    return (
+      <section className={`${s.view}${focus === v.id ? ` ${s.focused}` : ''}${v.locked ? ` ${s.viewLocked}` : ''}`}
+        onPointerDownCapture={() => setFocus(v.id)} aria-label={`View: ${v.tabs.map(appTitle).join(', ') || 'empty'}`}>
+        <div className={s.viewBar}>
+          <div className={s.tabs} role="tablist">
+            {v.tabs.map(app => (
+              <div key={app} className={`${s.tab}${app === on ? ` ${s.tabOn}` : ''}`} onPointerDown={e => tabDown(v, app, e)}>
+                <button type="button" role="tab" aria-selected={app === on} onClick={() => activate(v, app)}>{appTitle(app)}</button>
+                {free && <>
+                  <button type="button" data-act title="Float it" aria-label={`Float ${appTitle(app)}`} onClick={() => floatApp(app)}>⇱</button>
+                  <button type="button" data-act title="Close" aria-label={`Close ${appTitle(app)}`} onClick={() => closeApp(app)}>×</button>
+                </>}
+              </div>
+            ))}
+          </div>
+          <button type="button" className={`${s.icon}${v.locked ? ` ${s.iconOn}` : ''}`} aria-pressed={v.locked}
+            title={v.locked ? 'Locked: its apps are anchored here. Unlock' : 'Lock: anchor its apps to this view'}
+            aria-label={v.locked ? 'Unlock this view' : 'Lock this view'}
+            onClick={() => update(sp => updateNode(sp, v.id, n => n.kind === 'view' ? { ...n, locked: !n.locked } : n))}>
+            <LockIcon on={v.locked} />
+          </button>
+          {free && !v.tabs.length && sp.root.id !== v.id && (
+            <button type="button" className={s.icon} title="Close this view" aria-label="Close this view" onClick={() => update(sp => removeView(sp, v.id))}>×</button>
+          )}
+        </div>
+        <div className={s.viewBody}>
+          {on ? body(on) : (
+            <div className={s.empty}>
+              <p>An empty view. Drag a window or a tab here, or open one:</p>
+              <select aria-label="Open an app window in this view" value="" disabled={v.locked || sp.locked}
+                onChange={e => { const app = e.target.value; if (app) update(sp => dock(sp, app, v.id, 'c')); }}>
+                <option value="">Open an app window…</option>
+                {APPS.filter(a => !isLocked(sp, a.id)).map(a => <option key={a.id} value={a.id}>{a.title}</option>)}
+              </select>
+            </div>
+          )}
+        </div>
+        {drag && !sp.locked && guide(v)}
+        {preview(drag?.over, v.id)}
+      </section>
+    );
+  };
+  const renderNode = (n: Node): React.ReactNode => n.kind === 'view' ? renderView(n) : (
+    <div className={`${s.split} ${n.dir === 'row' ? s.splitRow : s.splitCol}`}>
+      {n.children.map((c, i) => (
+        <Fragment key={c.id}>
+          {i > 0 && (
+            <div className={`${s.gap}${sp.locked ? ` ${s.gapLocked}` : ''}`} role="separator"
+              aria-orientation={n.dir === 'row' ? 'vertical' : 'horizontal'} onPointerDown={e => gapDown(n, i - 1, e)} />
+          )}
+          <div className={s.cell} style={{ flex: `${n.sizes[i]} 1 0` }}>{renderNode(c)}</div>
+        </Fragment>
+      ))}
+    </div>
+  );
+
+  return (
+    <div className={s.frame}>
+      {/* ── top bar ── */}
+      <header className={s.top}>
+        <div className={s.who}>
+          <span className={s.avatar} aria-hidden="true">{name.slice(0, 1).toUpperCase()}</span>
+          <strong>{name}</strong>
+          <SignOut className={s.link} />
+        </div>
+        <button type="button" className={s.controlBtn} title="Control panel" aria-label="Control panel"
+          aria-pressed={sp.floating.some(f => f.app === CONTROL) || !!viewOf(sp, CONTROL)} onClick={toggleControl}><ControlIcon /></button>
+        <span className={s.grow} />
+        <div className={s.wsMenu}>
+          <button type="button" className={s.wsBtn} aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu(m => !m)}>
+            <span className={s.label}>Workspace</span><strong>{prefs.current}</strong><span aria-hidden="true">▾</span>
+          </button>
+          {menu && (
+            <div className={s.pop} role="menu">
+              <div className={s.popHead}>Open a workspace · ✓ opens when you sign in</div>
+              {names.map(n => (
+                <div key={n} className={`${s.popRow}${n === prefs.current ? ` ${s.popRowOn}` : ''}`}>
+                  <button type="button" role="menuitemradio" aria-checked={n === prefs.current} onClick={() => switchTo(n)}>
+                    {n}{n === HOME && <small> (Arcium)</small>}
+                  </button>
+                  <input type="checkbox" checked={prefs.default === n} aria-label={`Open ${n} when signing in`}
+                    title="Open this workspace when signing in" onChange={() => setPrefs(p => ({ ...p, default: n }))} />
+                </div>
+              ))}
+              <div className={s.popSep} />
+              <button type="button" role="menuitem" onClick={newBlank}>New blank workspace…</button>
+              <button type="button" role="menuitem" onClick={saveAs}>Save this layout as…</button>
+              {prefs.current === HOME
+                ? <button type="button" role="menuitem" onClick={resetHome}>Reset Home to Arcium’s layout</button>
+                : <button type="button" role="menuitem" onClick={remove}>Delete “{prefs.current}”</button>}
+            </div>
+          )}
+        </div>
+      </header>
+
+      {/* ── the workspace: the grid, then the floating windows ── */}
+      <div className={s.stage} ref={stage} onPointerDown={() => setMenu(false)}>
+        <div className={s.grid}>{renderNode(sp.root)}</div>
+
+        {drag && !sp.locked && SIDES.map(({ z, label, name: n }) => (
+          <div key={z} ref={target(`root|${z}`)} aria-hidden="true"
+            className={`${s.edge} ${s[`edge_${z}`]}${drag.over === `root|${z}` ? ` ${s.gOn}` : ''}`}>{label}<small>{n} edge</small></div>
+        ))}
+        {preview(drag?.over, 'root')}
+
+        {sp.floating.map((f, i) => (
+          <div key={f.app} role="dialog" aria-label={appTitle(f.app)}
+            className={`${s.float}${drag?.app === f.app ? ` ${s.dragging}` : ''}`}
+            style={{ left: f.x, top: f.y, width: f.w, height: f.h, zIndex: 20 + i }}
+            onPointerUp={e => resized(f.app, e.currentTarget)}>
+            <div className={s.floatHead} onPointerDown={e => titleDown(f.app, e)}>
+              <strong>{appTitle(f.app)}</strong>
+              <span className={s.grow} />
+              <button type="button" className={s.x} aria-label={`Close ${appTitle(f.app)}`} onClick={() => closeApp(f.app)}>×</button>
+            </div>
+            <div className={s.floatBody}>{body(f.app)}</div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}

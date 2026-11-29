@@ -1,0 +1,134 @@
+/* /hq: the workspace manager's styles (top bar, the grid of views, floating windows, snap targets, the control panel).
+   Its own styles: nothing from the old shell. */
+
+/* ── frame and top bar ── */
+.frame { position: fixed; inset: 0; display: flex; flex-direction: column; background: #e9edf1; color: #1d2430;
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+.top { flex: none; display: flex; align-items: center; gap: 12px; height: 48px; padding: 0 16px; background: #fff;
+  border-bottom: 1px solid #dde2e8; position: relative; z-index: 300; }
+.who, .row { display: flex; align-items: center; gap: 8px; }
+.avatar { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 50%; background: #e3f2fb;
+  color: #0b8fd0; font-weight: 600; }
+.grow { flex: 1; }
+.label { font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: #6b7685; }
+.link { border: 0; background: none; padding: 0 0 0 8px; color: #0b8fd0; cursor: pointer; font: inherit; }
+.controlBtn { width: 36px; height: 36px; display: grid; place-items: center; border: 0; border-radius: 50%;
+  background: none; color: #1d2430; cursor: pointer; }
+.controlBtn:hover, .controlBtn[aria-pressed="true"] { background: #e3f2fb; color: #0b8fd0; }
+.controlBtn:focus-visible, .btn:focus-visible, .btnGhost:focus-visible, .icon:focus-visible,
+.wsBtn:focus-visible { outline: 2px solid #0b8fd0; outline-offset: 1px; }
+
+/* ── the workspace menu (top right) ── */
+.wsMenu { position: relative; }
+.wsBtn { display: flex; align-items: center; gap: 8px; padding: 5px 10px; border: 0; border-radius: 6px; background: none;
+  cursor: pointer; font: inherit; color: inherit; }
+.wsBtn:hover, .wsBtn[aria-expanded="true"] { background: #eef1f4; }
+.pop { position: absolute; right: 0; top: 100%; margin-top: 4px; min-width: 270px; padding: 4px; background: #fff;
+  border: 1px solid #dde2e8; border-radius: 8px; box-shadow: 0 10px 28px rgba(20, 30, 45, .16); }
+.pop > button, .popRow button { display: block; width: 100%; text-align: left; padding: 6px 10px; border: 0; background: none;
+  border-radius: 4px; cursor: pointer; font: inherit; color: inherit; }
+.pop > button:hover, .popRow button:hover { background: #eef1f4; }
+.popHead { padding: 6px 10px; color: #6b7685; font-size: 12px; }
+.popRow { display: flex; align-items: center; border-radius: 4px; }
+.popRow small { color: #6b7685; }
+.popRow input { margin: 0 10px; accent-color: #0b8fd0; cursor: pointer; }
+.popRowOn { background: #e3f2fb; }
+.popSep { border-top: 1px solid #e4e8ed; margin: 4px 0; }
+
+/* ── the grid: splits of cells, gaps that resize, views ── */
+.stage { flex: 1; min-height: 0; position: relative; }
+.grid { position: absolute; inset: 6px; display: flex; }
+.split { flex: 1; display: flex; min-width: 0; min-height: 0; }
+.splitRow { flex-direction: row; }
+.splitCol { flex-direction: column; }
+.cell { display: flex; min-width: 0; min-height: 0; }
+.gap { flex: none; border-radius: 3px; }
+.splitRow > .gap { width: 6px; cursor: col-resize; }
+.splitCol > .gap { height: 6px; cursor: row-resize; }
+.gap:hover { background: #0b8fd0; }
+.gapLocked, .gapLocked:hover { cursor: default; background: none; }
+
+.view { flex: 1; position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden;
+  background: #fff; border: 1px solid #d5dbe2; border-radius: 8px; }
+.focused { border-color: #8cc8e8; }
+.viewLocked { border-color: #0b8fd0; box-shadow: inset 0 2px 0 #0b8fd0; }
+.viewBar { flex: none; display: flex; align-items: center; gap: 2px; padding: 3px 4px 0; background: #f3f5f8; border-bottom: 1px solid #e1e6eb; }
+.tabs { flex: 1; display: flex; gap: 2px; overflow-x: auto; min-width: 0; }
+.tab { display: flex; align-items: center; border: 1px solid transparent; border-bottom: 0; border-radius: 6px 6px 0 0; user-select: none; }
+.tab button { border: 0; background: none; cursor: pointer; color: #6b7685; padding: 4px 5px; font: inherit; white-space: nowrap; }
+.tab button[role="tab"] { padding-left: 10px; cursor: grab; }
+.viewLocked .tab button[role="tab"] { cursor: pointer; padding-right: 10px; }
+.tab button:hover { color: #1d2430; }
+.tabOn { background: #fff; border-color: #e1e6eb; margin-bottom: -1px; }
+.tabOn button[role="tab"] { color: #1d2430; font-weight: 600; }
+.icon { flex: none; width: 26px; height: 26px; display: grid; place-items: center; border: 0; border-radius: 4px;
+  background: none; color: #8a94a3; cursor: pointer; font-size: 16px; }
+.icon:hover { background: #e6eaee; color: #1d2430; }
+.iconOn { color: #0b8fd0; }
+.viewBody { flex: 1; overflow: auto; padding: 12px; min-height: 0; }
+.empty { height: 100%; display: grid; place-content: center; gap: 8px; text-align: center; color: #6b7685; }
+.empty p { margin: 0; }
+.empty select { padding: 5px 8px; border: 1px solid #dde2e8; border-radius: 6px; background: #fff; font: inherit; }
+
+/* ── floating windows ── */
+.float { position: absolute; display: flex; flex-direction: column; min-width: 220px; min-height: 140px; resize: both; overflow: hidden;
+  background: #fff; border: 1px solid #c9d1da; border-radius: 10px; box-shadow: 0 14px 36px rgba(20, 30, 45, .22); }
+.dragging { opacity: .6; pointer-events: none; }
+.floatHead { flex: none; display: flex; align-items: center; gap: 4px; padding: 5px 6px 5px 12px; border-bottom: 1px solid #e4e8ed;
+  background: #f7f9fb; cursor: grab; user-select: none; touch-action: none; }
+.floatBody { flex: 1; overflow: auto; padding: 12px; min-height: 0; }
+  font-family: inherit; font-size: 10px; font-weight: 700; line-height: 1; color: #6b7685; cursor: pointer; }
+.x { width: 26px; height: 26px; border: 0; background: none; font-size: 18px; color: #6b7685; cursor: pointer; border-radius: 4px; }
+.x:hover { background: #eef1f4; color: #1d2430; }
+
+/* ── snap targets: a guide in each view, and the workspace edges ── */
+.guide { position: absolute; z-index: 200; top: 50%; left: 50%; width: 132px; height: 132px; margin: -66px 0 0 -66px;
+  display: grid; grid-template: ". n ." 40px "w c e" 40px ". s ." 40px / 40px 40px 40px; gap: 6px; pointer-events: none; }
+.g { display: grid; place-items: center; border: 2px solid #0b8fd0; border-radius: 8px; background: rgba(255, 255, 255, .92);
+  color: #0b8fd0; font-weight: 700; box-shadow: 0 2px 8px rgba(20, 30, 45, .15); }
+.g_n { grid-area: n; } .g_s { grid-area: s; } .g_e { grid-area: e; } .g_w { grid-area: w; } .g_c { grid-area: c; font-size: 20px; }
+.gOn { background: #0b8fd0; color: #fff; }
+.edge { position: absolute; z-index: 210; display: grid; place-items: center; align-content: center; width: 64px; height: 64px;
+  border: 2px dashed #0b8fd0; border-radius: 12px; background: rgba(255, 255, 255, .92); color: #0b8fd0; font-weight: 700;
+  pointer-events: none; }
+.edge small { font-size: 9px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+.edge.gOn { background: #0b8fd0; color: #fff; border-style: solid; }
+.edge_n { top: 2px; left: calc(50% - 32px); }
+.edge_s { bottom: 2px; left: calc(50% - 32px); }
+.edge_w { left: 2px; top: calc(50% - 32px); }
+.edge_e { right: 2px; top: calc(50% - 32px); }
+/* where the window will land */
+.preview { position: absolute; z-index: 150; background: rgba(11, 143, 208, .16); border: 2px solid #0b8fd0; border-radius: 8px; pointer-events: none; }
+.pv_c { inset: 0; }
+.pv_n { inset: 0 0 50% 0; } .pv_s { inset: 50% 0 0 0; } .pv_w { inset: 0 50% 0 0; } .pv_e { inset: 0 0 0 50%; }
+.stage > .pv_n { inset: 6px 6px 70% 6px; } .stage > .pv_s { inset: 70% 6px 6px 6px; }
+.stage > .pv_w { inset: 6px 70% 6px 6px; } .stage > .pv_e { inset: 6px 6px 6px 70%; }
+
+/* ── the control panel ── */
+.control h3 { margin: 4px 0 8px; font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: #6b7685; }
+.control h3 + ul { margin-bottom: 16px; }
+.control ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.control li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 7px 10px;
+  border: 1px solid #e4e8ed; border-radius: 8px; }
+.control li small { display: block; color: #6b7685; }
+.control li em { font-style: normal; font-size: 11px; color: #0b8fd0; margin-left: 6px; }
+.presets { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.check { display: flex; align-items: baseline; gap: 8px; cursor: pointer; }
+.check input { accent-color: #0b8fd0; }
+.check small { color: #6b7685; }
+.btn, .btnGhost { padding: 4px 11px; border: 1px solid #0b8fd0; border-radius: 6px; cursor: pointer; font: inherit; white-space: nowrap; }
+.btn { background: #0b8fd0; color: #fff; }
+.btn:hover { background: #0a7fba; }
+.btnGhost { background: #fff; color: #0b8fd0; }
+.btnGhost:hover { background: #e3f2fb; }
+.btn:disabled, .btnGhost:disabled { opacity: .45; cursor: default; }
+
+/* ── the starter apps ── */
+.muted { color: #6b7685; }
+.prose h1 { margin: 0 0 8px; font-size: 22px; }
+.prose p, .prose ul { margin: 0 0 10px; }
+.prose li { margin-bottom: 4px; }
+.notes { width: 100%; height: 100%; min-height: 100px; box-sizing: border-box; resize: none; padding: 8px;
+  border: 1px solid #dde2e8; border-radius: 6px; font: inherit; }
+.clock { font-size: 28px; font-weight: 600; display: grid; }
+.clock small { font-size: 13px; font-weight: 400; color: #6b7685; }

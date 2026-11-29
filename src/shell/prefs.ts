@@ -1,6 +1,9 @@
 // The workspace a person arranges: where the nav bar is docked, which dashboards the menu lists (set from
 // the checklist), which are open as tabs, and named workspaces to switch between. Stored in the user's
 // preferences (user_preferences, key `workspace`) so it follows them to any browser.
+//
+// Home is Arcium's own workspace (HOME_TABS, reset each time it is entered); every other name is one the person
+// saved. `default` is the one signing in opens (checked in the workspace menu): Home until they pick another.
 export type Dock = 'left' | 'right' | 'top' | 'bottom';
 
 export interface Layout {
@@ -11,12 +14,17 @@ export interface Layout {
 
 export interface WorkspacePrefs extends Layout {
   panel: boolean;                 // the side panel is shown
-  current: string;                // the named workspace in use
-  saved: Record<string, Layout>;  // named workspaces
+  current: string;                // the named workspace in use (HOME or a saved one)
+  default: string;                // the workspace signing in opens (HOME or a saved one)
+  saved: Record<string, Layout>;  // the person's own workspaces
 }
 
+/** Arcium's workspace, and the dashboards it opens with (those this person may not open are dropped). */
+export const HOME = 'Home';
+export const HOME_TABS = ['factory.silos', 'factory.engines', 'datahub.portfolios'];
+
 export const DEFAULT_PREFS: WorkspacePrefs = {
-  dock: 'left', panel: true, menu: null, tabs: [], current: 'Main', saved: {},
+  dock: 'left', panel: true, menu: null, tabs: [], current: HOME, default: HOME, saved: {},
 };
 
 const DOCKS: Dock[] = ['left', 'right', 'top', 'bottom'];
@@ -37,5 +45,7 @@ export function readPrefs(v: unknown): WorkspacePrefs {
   if (o.saved && typeof o.saved === 'object') {
     for (const [k, x] of Object.entries(o.saved as Record<string, unknown>).slice(0, 30)) saved[k.slice(0, 40)] = layout(x);
   }
-  return { ...layout(o), panel: o.panel !== false, current: typeof o.current === 'string' ? o.current.slice(0, 40) : 'Main', saved };
+  delete saved[HOME];
+  const known = (v: unknown) => typeof v === 'string' && v.slice(0, 40) in saved ? v.slice(0, 40) : HOME;  // 'Main', the old unsaved name, is Home now
+  return { ...layout(o), panel: o.panel !== false, current: known(o.current), default: known(o.default), saved };
 }

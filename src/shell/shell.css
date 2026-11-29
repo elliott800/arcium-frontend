@@ -51,10 +51,31 @@ a { color: var(--accent); }
 
 /* ── shell: grid per dock position ── */
 .ws { display: grid; height: 100vh; overflow: hidden; }
-.ws-dock-left   { grid-template: "bar panel main" 1fr / var(--bar) auto 1fr; }
-.ws-dock-right  { grid-template: "main panel bar" 1fr / 1fr auto var(--bar); }
-.ws-dock-top    { grid-template: "bar bar" var(--bar) "panel main" 1fr / auto 1fr; }
-.ws-dock-bottom { grid-template: "panel main" 1fr "bar bar" var(--bar) / auto 1fr; }
+.ws-dock-left   { grid-template: "top top top" var(--top) "bar panel main" 1fr / var(--bar) auto 1fr; }
+.ws-dock-right  { grid-template: "top top top" var(--top) "main panel bar" 1fr / 1fr auto var(--bar); }
+.ws-dock-top    { grid-template: "top top" var(--top) "bar bar" var(--bar) "panel main" 1fr / auto 1fr; }
+.ws-dock-bottom { grid-template: "top top" var(--top) "panel main" 1fr "bar bar" var(--bar) / auto 1fr; }
+
+/* ── top bar: the account on the far left, the workspace menu on the far right ── */
+.ws { --top: 44px; }
+.ws-top { grid-area: top; display: flex; align-items: center; gap: 8px; padding: 0 8px; background: var(--surface);
+  border-bottom: 1px solid var(--border); position: relative; z-index: 25; }
+.ws-who { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border: 0; border-radius: var(--radius);
+  background: none; cursor: pointer; color: var(--text); }
+.ws-who:hover, .ws-who[aria-expanded="true"] { background: var(--surface-2); }
+.ws-who:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ws-who .ws-avatar { width: 28px; height: 28px; }
+.ws-who-name { font-weight: 600; max-width: 22ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-workspaces { position: relative; }
+.ws-top .ws-pop { top: 100%; bottom: auto; margin: 4px 0 0; }
+.ws-top .ws-account .ws-pop { left: 0; right: auto; }
+.ws-top .ws-workspaces .ws-pop { right: 0; left: auto; min-width: 260px; }
+.ws-ws-row { display: flex; align-items: center; gap: 6px; border-radius: 4px; }
+.ws-ws-row.on { background: var(--accent-soft); }
+.ws-ws-row button { flex: 1; }
+.ws-ws-row small { color: var(--muted); }
+.ws-ws-row input { margin: 0 8px; cursor: pointer; accent-color: var(--accent); }
+.ws-pop-sep { border-top: 1px solid var(--border); margin: 4px 0; }
 
 .ws-bar { grid-area: bar; display: flex; align-items: center; gap: 4px; padding: 6px; background: var(--surface);
   border-color: var(--border); border-style: solid; border-width: 0; }
@@ -74,10 +95,6 @@ a { color: var(--accent); }
 .ws-account { position: relative; }
 .ws-pop { position: absolute; z-index: 20; min-width: 180px; background: var(--surface); border: 1px solid var(--border);
   border-radius: var(--radius); box-shadow: 0 6px 24px rgba(0, 0, 0, .15); padding: 4px; }
-.ws-dock-left .ws-pop { left: 100%; bottom: 0; margin-left: 6px; }
-.ws-dock-right .ws-pop { right: 100%; bottom: 0; margin-right: 6px; }
-.ws-dock-top .ws-pop { right: 0; top: 100%; margin-top: 6px; }
-.ws-dock-bottom .ws-pop { right: 0; bottom: 100%; margin-bottom: 6px; }
 .ws-pop-head { padding: 6px 10px; color: var(--muted); font-size: 12px; }
 .ws-pop button { display: block; width: 100%; text-align: left; padding: 6px 10px; border: 0; background: none; border-radius: 4px; cursor: pointer; }
 .ws-pop button:hover { background: var(--surface-2); }
@@ -115,9 +132,9 @@ a { color: var(--accent); }
 
 /* ── phone: the bar on top, the panel slides over ── */
 @media (max-width: 720px) {
-  .ws-dock-left, .ws-dock-right, .ws-dock-top, .ws-dock-bottom { grid-template: "bar" var(--bar) "main" 1fr / 1fr; }
+  .ws-dock-left, .ws-dock-right, .ws-dock-top, .ws-dock-bottom { grid-template: "top" var(--top) "bar" var(--bar) "main" 1fr / 1fr; }
   .ws-bar { flex-direction: row !important; border-width: 0 0 1px 0 !important; }
-  .ws-panel { position: fixed; z-index: 30; top: var(--bar); left: 0; bottom: 0; width: min(85vw, var(--panel)); box-shadow: 0 6px 24px rgba(0, 0, 0, .25); }
+  .ws-panel { position: fixed; z-index: 30; top: calc(var(--top) + var(--bar)); left: 0; bottom: 0; width: min(85vw, var(--panel)); box-shadow: 0 6px 24px rgba(0, 0, 0, .25); }
 }
 
 /* ── the kit every dashboard uses ── */

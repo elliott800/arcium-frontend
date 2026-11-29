@@ -1,21 +1,26 @@
 'use client';
 
-// The workspace shell (every /w page): a slim bar docked to any edge, a side panel with the dashboard menu and the
-// saved workspaces, and the open dashboards as tabs. Everything it lists comes from src/modules/registry.ts; the
-// arrangement is saved to the user's preferences (src/shell/prefs.ts).
+// The workspace shell (every /w page): a top bar, a slim bar docked to any edge, a side panel with the dashboard
+// menu, and the open dashboards as tabs. Everything it lists comes from src/modules/registry.ts; the arrangement is
+// saved to the user's preferences (src/shell/prefs.ts).
 //
-//   bar     ☰ shows or hides the panel · the logo goes to the workspace home · the initial opens the account menu
-//   panel   Dashboards: open one; "Choose what the menu lists" sets the menu from a checklist
-//           Workspace: switch, save as, delete; and where the bar sits
+//   top     far left: the person's name and account menu · far right: the workspace menu (Home, their own
+//           workspaces, ✓ marks the one signing in opens; save as, delete)
+//   bar     ☰ shows or hides the panel · the logo goes to the workspace home
+//   panel   Dashboards: open one; "Choose what the menu lists" sets the menu from a checklist; where the bar sits
 //   main    the tabs, then the open dashboard
+//
+// Signing in lands on /w?start=1: the shell then opens the default workspace.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import type { ModuleInfo } from '@/modules/registry';
-import { DEFAULT_PREFS, readPrefs, type Dock, type Layout, type WorkspacePrefs } from './prefs';
+import { DEFAULT_PREFS, HOME, HOME_TABS, readPrefs, type Dock, type Layout, type WorkspacePrefs } from './prefs';
 
 interface Me { username: string; role: string; display_name?: string }
+
+const layoutOf = (p: WorkspacePrefs): Layout => ({ dock: p.dock, menu: p.menu, tabs: p.tabs });
 
 const DOCKS: { value: Dock; label: string }[] = [
   { value: 'left', label: 'Left' }, { value: 'right', label: 'Right' },
@@ -36,6 +41,7 @@ export default function Shell({ me, modules, initial, children }: {
   const [prefs, setPrefs] = useState<WorkspacePrefs>(() => clean(readPrefs(initial ?? DEFAULT_PREFS)));
   const [editing, setEditing] = useState(false);
   const [account, setAccount] = useState(false);
+  const [wsMenu, setWsMenu] = useState(false);
   const active = pathname.startsWith('/w/') ? decodeURIComponent(pathname.slice(3).split('/')[0]) : '';
   const title = (id: string) => known.get(id)?.title ?? id;
 
@@ -75,43 +81,57 @@ export default function Shell({ me, modules, initial, children }: {
     const cur = p.menu ?? modules.map(m => m.id);
     return { ...p, menu: cur.includes(id) ? cur.filter(x => x !== id) : modules.map(m => m.id).filter(x => x === id || cur.includes(x)) };
   });
-  const layoutOf = (p: WorkspacePrefs): Layout => ({ dock: p.dock, menu: p.menu, tabs: p.tabs });
-  const switchTo = (name: string) => {
-    const l = prefs.saved[name];
-    if (!l) return;
-    const next = clean({ ...prefs, ...l, saved: { ...prefs.saved, [prefs.current]: layoutOf(prefs) }, current: name });
+  // Enter a workspace: Home opens Arcium's dashboards on the workspace home; a saved one, its own arrangement.
+  // The one being left keeps its arrangement if it is the person's own.
+  const enter = useCallback((from: WorkspacePrefs, name: string, replace = false) => {
+    const saved = from.current in from.saved ? { ...from.saved, [from.current]: layoutOf(from) } : from.saved;
+    const l: Layout = name in saved ? saved[name] : { ...layoutOf(from), tabs: HOME_TABS };
+    const next = clean({ ...from, ...l, saved, current: name in saved ? name : HOME });
     setPrefs(next);
-    router.push(next.tabs.length ? `/w/${encodeURIComponent(next.tabs[0])}` : '/w');
-  };
+    const to = next.current !== HOME && next.tabs.length ? `/w/${encodeURIComponent(next.tabs[0])}` : '/w';
+    if (replace) router.replace(to); else router.push(to);
+  }, [clean, router]);
+  const switchTo = (name: string) => { setWsMenu(false); enter(prefs, name); };
+  const makeDefault = (name: string) => setPrefs(p => ({ ...p, default: name }));
   const saveAs = () => {
-    const name = window.prompt('Save this workspace as:', prefs.current)?.trim().slice(0, 40);
-    if (name) setPrefs(p => ({ ...p, current: name, saved: { ...p.saved, [name]: layoutOf(p) } }));
+    setWsMenu(false);
+    const name = window.prompt('Save this workspace as:', prefs.current === HOME ? '' : prefs.current)?.trim().slice(0, 40);
+    if (!name) return;
+    if (name.toLowerCase() === HOME.toLowerCase()) { window.alert(`"${HOME}" is Arcium's workspace; choose another name.`); return; }
+    setPrefs(p => ({ ...p, current: name, saved: { ...p.saved, [name]: layoutOf(p) } }));
   };
   const remove = () => {
+    setWsMenu(false);
     if (!window.confirm(`Delete the workspace "${prefs.current}"?`)) return;
-    setPrefs(p => { const saved = { ...p.saved }; delete saved[p.current]; return { ...p, saved, current: 'Main' }; });
+    const saved = { ...prefs.saved }; delete saved[prefs.current];
+    enter({ ...prefs, saved, default: prefs.default === prefs.current ? HOME : prefs.default, current: HOME }, HOME);
   };
+
+  // Signing in (/w?start=1): open the default workspace.
+  const started = useRef(false);
+  useEffect(() => {
+    if (started.current || !new URLSearchParams(window.location.search).has('start')) return;
+    started.current = true;
+    enter(prefs, prefs.default, true);
+  }, [enter, prefs]);
   const signOut = async () => {
     await fetch('/api/logout', { method: 'POST' }).catch(() => {});
     window.location.href = '/';
   };
 
-  const workspaces = [...new Set([prefs.current, ...Object.keys(prefs.saved)])];
+  const workspaces = [HOME, ...Object.keys(prefs.saved)];
   const name = me.display_name || me.username;
 
   return (
     <div className={`ws ws-dock-${prefs.dock}${prefs.panel ? ' ws-panel-open' : ''}`}>
-      {/* ── bar ── */}
-      <nav className="ws-bar" aria-label="Workspace">
-        <button type="button" className="ws-icon" aria-expanded={prefs.panel} aria-controls="ws-panel"
-          title={prefs.panel ? 'Hide the panel' : 'Show the panel'} onClick={() => setPrefs(p => ({ ...p, panel: !p.panel }))}>☰</button>
-        <Link className="ws-brand" href="/w" title="Workspace home">
-          <img src="/arcium-signals-card-32.png" alt="Arcium Signals" width={22} height={22} />
-        </Link>
-        <span className="ws-grow" />
+      {/* ── top: the account on the far left, the workspace menu on the far right ── */}
+      <header className="ws-top">
         <div className="ws-account">
-          <button type="button" className="ws-icon ws-avatar" title={name} aria-haspopup="menu"
-            aria-expanded={account} onClick={() => setAccount(a => !a)}>{name.slice(0, 1).toUpperCase()}</button>
+          <button type="button" className="ws-who" aria-haspopup="menu" aria-expanded={account}
+            onClick={() => { setAccount(a => !a); setWsMenu(false); }}>
+            <span className="ws-icon ws-avatar" aria-hidden="true">{name.slice(0, 1).toUpperCase()}</span>
+            <span className="ws-who-name">{name}</span><span aria-hidden="true">▾</span>
+          </button>
           {account && (
             <div className="ws-pop" role="menu">
               <div className="ws-pop-head">{name}</div>
@@ -120,6 +140,39 @@ export default function Shell({ me, modules, initial, children }: {
             </div>
           )}
         </div>
+        <span className="ws-grow" />
+        <div className="ws-workspaces">
+          <button type="button" className="ws-who" aria-haspopup="menu" aria-expanded={wsMenu}
+            onClick={() => { setWsMenu(w => !w); setAccount(false); }}>
+            <span className="ws-label">Workspace</span><span className="ws-who-name">{prefs.current}</span><span aria-hidden="true">▾</span>
+          </button>
+          {wsMenu && (
+            <div className="ws-pop" role="menu">
+              <div className="ws-pop-head">Open a workspace · ✓ opens when you sign in</div>
+              {workspaces.map(w => (
+                <div key={w} className={`ws-ws-row${w === prefs.current ? ' on' : ''}`}>
+                  <button type="button" role="menuitemradio" aria-checked={w === prefs.current} onClick={() => switchTo(w)}>
+                    {w}{w === HOME && <small> (Arcium)</small>}
+                  </button>
+                  <input type="checkbox" checked={prefs.default === w} onChange={() => makeDefault(w)}
+                    aria-label={`Open ${w} when signing in`} title="Open this workspace when signing in" />
+                </div>
+              ))}
+              <div className="ws-pop-sep" />
+              <button type="button" role="menuitem" onClick={saveAs}>Save as…</button>
+              {prefs.current in prefs.saved && <button type="button" role="menuitem" onClick={remove}>Delete “{prefs.current}”</button>}
+            </div>
+          )}
+        </div>
+      </header>
+
+      {/* ── bar ── */}
+      <nav className="ws-bar" aria-label="Workspace">
+        <button type="button" className="ws-icon" aria-expanded={prefs.panel} aria-controls="ws-panel"
+          title={prefs.panel ? 'Hide the panel' : 'Show the panel'} onClick={() => setPrefs(p => ({ ...p, panel: !p.panel }))}>☰</button>
+        <Link className="ws-brand" href="/w" title="Workspace home">
+          <img src="/arcium-signals-card-32.png" alt="Arcium Signals" width={22} height={22} />
+        </Link>
       </nav>
 
       {/* ── panel ── */}
@@ -165,16 +218,6 @@ export default function Shell({ me, modules, initial, children }: {
           </section>
 
           <section className="ws-section">
-            <label className="ws-field">
-              <span>Workspace</span>
-              <select className="ws-select" value={prefs.current} onChange={e => switchTo(e.target.value)}>
-                {workspaces.map(w => <option key={w} value={w}>{w}</option>)}
-              </select>
-            </label>
-            <div className="ws-row">
-              <button type="button" className="ws-btn" onClick={saveAs}>Save as…</button>
-              {prefs.current in prefs.saved && <button type="button" className="ws-btn" onClick={remove}>Delete</button>}
-            </div>
             <label className="ws-field ws-field-inline">
               <span>Bar</span>
               <select className="ws-select" value={prefs.dock} onChange={e => setPrefs(p => ({ ...p, dock: e.target.value as Dock }))}>
