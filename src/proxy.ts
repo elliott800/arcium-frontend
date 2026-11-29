@@ -108,9 +108,22 @@ function servicesHost(req: NextRequest, arcade: boolean): NextResponse {
   return NextResponse.json({ error: 'Not found.' }, { status: 404 });
 }
 
+// ── services that are off for now (Nov 28): live are Arcium Signals (this app), the Data Hub and the Discord Hub ──
+// The Services Hub, the Arcade and the Broker Hub show public/coming-soon.html at every address (the logo and
+// /healthz still answer). Take a host out of this list to switch it back on: its routing below is kept.
+const OFF = (host: string | null) => isServicesHost(host) || isArcadeHost(host) || isBrokerhubHost(host);
+
+function comingSoon(req: NextRequest): NextResponse {
+  const path = req.nextUrl.pathname;
+  if (path === '/healthz') return NextResponse.json({ ok: true });
+  if (path === '/arcium-signals-logo.png' || path.startsWith('/_next/')) return NextResponse.next();
+  return NextResponse.rewrite(new URL('/coming-soon.html', req.url));
+}
+
 export async function proxy(req: NextRequest) {
   const path = req.nextUrl.pathname;
   const host = req.headers.get('host');
+  if (OFF(host)) return comingSoon(req);
   if (isServicesHost(host)) return servicesHost(req, false);
   if (isArcadeHost(host)) return servicesHost(req, true);
   if (isDatahubHost(host) || isBrokerhubHost(host)) {
