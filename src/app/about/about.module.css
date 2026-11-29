@@ -101,6 +101,7 @@
 .dm { display: grid; grid-template-columns: minmax(0, 400px) 1fr; gap: 48px; align-items: center; }
 @media (max-width: 860px) { .dm { grid-template-columns: 1fr; gap: 28px; } }
 .dmPoster { border-radius: 14px; overflow: hidden; border: 1px solid var(--line); }
+.dmPoster img { width: 100%; height: auto; aspect-ratio: 1 / 1; object-fit: cover; }
 .dm h2 { font-size: clamp(1.6rem, 3.2vw, 2rem); line-height: 1.2; margin-bottom: 12px; }
 .dm p { color: var(--muted); }
 .dm .ctas { justify-content: flex-start; margin-top: 24px; }

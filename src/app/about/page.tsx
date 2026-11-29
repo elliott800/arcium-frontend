@@ -1,8 +1,9 @@
 // Page: /about, the public About page of the new Arcium frontend, linked from the sign-in page. It carries what the
 // old landing page (the www.arciumsignals.com repo, index.php) said: how it works, what you get, pricing, who builds
-// it, the free DM. Strictly informational: no sign-in or demo buttons. Images: public/about/.
+// it, the free DM. Strictly informational: no sign-in or demo buttons; the logo at the top goes back to sign in. Images: public/about/.
 
 import type { Metadata } from 'next';
+import Link from 'next/link';
 import s from './about.module.css';
 
 export const metadata: Metadata = {
@@ -20,7 +21,7 @@ export default function About() {
       {/* ── nav ── */}
       <nav className={s.nav} aria-label="Arcium Signals">
         <div className={s.navInner}>
-          <a href="#top" aria-label="Arcium Signals, top of the page"><Logo /></a>
+          <Link href="/" aria-label="Arcium Signals: back to sign in"><Logo /></Link>
           <div className={s.navLinks}>{SECTIONS.map(([id, label]) => <a key={id} href={`#${id}`}>{label}</a>)}</div>
         </div>
       </nav>
