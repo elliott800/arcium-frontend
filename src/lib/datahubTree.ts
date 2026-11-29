@@ -198,6 +198,7 @@ export const SYSTEM_BUNDLES: BundleDef[] = [
   { name: 'Yahoo Dollar index', source: 'yahoo', keys: keyIs('stocks.candles'), values: ['DX-Y.NYB'] },
   { name: 'Yahoo Fundamentals and valuation', source: 'yahoo', keys: keyIs('stocks.fundamentals', 'stocks.valuation') },
   { name: 'Yahoo Options', source: 'yahoo', keys: keyIs('options.chain') },
+  { name: 'Yahoo Earnings estimates', source: 'yahoo', keys: keyIs('stocks.earnings') },
   { name: 'Yahoo Market breadth', source: 'yahoo', keys: keyIs('breadth.above_ma', 'breadth.new_highs_lows') },
   { name: 'EDGAR Dow 30', source: 'sec_edgar', keys: keyIs('facts', 'filings', 'reports'), list: 'DIA' },
   { name: 'EDGAR Nasdaq 100', source: 'sec_edgar', keys: keyIs('facts', 'filings', 'reports'), list: 'QQQ' },
@@ -210,6 +211,7 @@ export const SYSTEM_BUNDLES: BundleDef[] = [
   { name: 'Fund holdings', source: 'holdings', keys: k => k.endsWith('holdings') },
   { name: 'Datahub Stock stats', source: 'datahub', keys: keyIs('stats') },
   { name: 'Datahub Filing ticks (8-K, Form 4, 13D)', source: 'datahub', keys: keyIs('filings') },
+  { name: 'Datahub Earnings estimates', source: 'datahub', keys: keyIs('estimates') },
 ];
 
 type Leaf = { p: Placed; node: DhNode };
