@@ -3,7 +3,7 @@
 // preferences (key `hq`) as Prefs: every workspace by name, the one in use, and the one signing in opens. A workspace's
 // arrangement is kept as it changes; `saved` holds the layout its Save layout button last saved, to revert to.
 
-import { CONTROL, isApp, isControl } from './apps';
+import { CONTROL, appSize, isApp, isControl } from './apps';
 
 // ── types ──
 export type Side = 'n' | 's' | 'e' | 'w';
@@ -80,7 +80,10 @@ export function takeOut(sp: Space, app: string, keep?: string): Space {
 
 export function float(sp: Space, app: string, at: { x: number; y: number; w?: number; h?: number }): Space {
   const o = takeOut(sp, app);
-  const size = isControl(app) ? { w: 500, h: 460 } : { w: 380, h: 300 };
+  const want = isControl(app) ? { w: 500, h: 460 } : appSize(app);
+  // never wider or taller than the screen leaves room for
+  const room = typeof window === 'undefined' ? want : { w: window.innerWidth - at.x - 24, h: window.innerHeight - at.y - 80 };
+  const size = { w: Math.max(220, Math.min(want.w, room.w)), h: Math.max(140, Math.min(want.h, room.h)) };
   return { ...o, floating: [...o.floating, { app, x: at.x, y: at.y, w: at.w ?? size.w, h: at.h ?? size.h }] };
 }
 

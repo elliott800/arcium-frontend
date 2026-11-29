@@ -10,7 +10,10 @@ import Link from 'next/link';
 import s from './hq.module.css';
 import UsMacro from './UsMacro';
 
-export interface AppDef { id: string; title: string; summary: string; Body?: () => React.ReactNode }
+export interface AppDef {
+  id: string; title: string; summary: string; Body?: () => React.ReactNode;
+  size?: { w: number; h: number };   // a floating window's first size (default 380 x 300)
+}
 
 // ── Welcome: Arcium's own content, in the Home workspace ──
 function Welcome() {
@@ -94,7 +97,8 @@ function DiscordHub() {
 const SERVICES: AppDef[] = [
   { id: 'datahub', title: 'Data Hub', summary: 'Recording lists and recorded streams.', Body: DataHub },
   { id: 'discordhub', title: 'Discord Hub', summary: 'The Arcium Discord.', Body: DiscordHub },
-  { id: 'us-macro', title: 'US Macro', summary: 'Domestic macro: US readings, factors and charts.', Body: UsMacro },
+  { id: 'us-macro', title: 'US Macro', summary: 'Domestic macro: US readings, factors and charts.', Body: UsMacro,
+    size: { w: 900, h: 620 } },
   ...([
     ['factory', 'Factory', 'Machines, silos, engines, the optimizer, models and portfolios.'],
     ['fusion', 'Fusion Analysis', 'Macro analysis and the Fusion modules.'],
@@ -124,3 +128,4 @@ export const APPS: AppDef[] = [
 
 export const isApp = (id: unknown): id is string => typeof id === 'string' && APPS.some(a => a.id === id);
 export const appTitle = (id: string) => APPS.find(a => a.id === id)?.title ?? id;
+export const appSize = (id: string) => APPS.find(a => a.id === id)?.size ?? { w: 380, h: 300 };
