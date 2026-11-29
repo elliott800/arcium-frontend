@@ -36,7 +36,7 @@ const REFRESH_MS = 5 * 60_000;
 const fmt = (v: number | undefined | null, d = 2) =>
   v === undefined || v === null || !Number.isFinite(v) ? '–' : v.toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d });
 // a line the catalog names by its expression (fred:DGS2, price:TLT / price:DBC): its series ids
-const label = (name: string) => (/^[a-z]+:/.test(name) ? name.replace(/b[a-z]+:/g, '').replace(/@yoy/g, ' y/y').replace(/@\w+/g, '') : name);
+const label = (name: string) => (/^[a-z]+:/.test(name) ? name.replace(/\b[a-z]+:/g, '').replace(/@yoy/g, ' y/y').replace(/@\w+/g, '') : name);
 const day = (t: number) => new Date(t).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
 
 function Spark({ values }: { values: number[] }) {
