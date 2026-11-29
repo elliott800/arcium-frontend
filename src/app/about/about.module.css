@@ -92,8 +92,11 @@
 .about blockquote { font-size: 1.2rem; font-weight: 600; margin-bottom: 14px; }
 .about blockquote span { color: var(--accent-strong); }
 .byline { display: flex; align-items: center; gap: 20px; margin-top: 22px; }
-.avatar { width: 120px; height: 120px; border-radius: 50%; object-fit: cover; flex: none;
-  border: 4px solid var(--accent); padding: 2px; background: var(--surface); box-shadow: 0 0 0 1px var(--line); }
+/* the ring is its own frame; the photo fills the inside of it */
+.avatarRing { flex: none; box-sizing: border-box; width: 160px; height: 160px; padding: 3px; border-radius: 50%;
+  border: 4px solid var(--accent); background: var(--surface); box-shadow: 0 0 0 1px var(--line); }
+.page .avatar { display: block; width: 100%; height: 100%; max-width: none; border-radius: 50%; object-fit: cover; object-position: 50% 35%; }
+@media (max-width: 480px) { .avatarRing { width: 128px; height: 128px; } }
 .byline strong { display: block; }
 .byline span { font-size: 0.85rem; color: var(--muted); }
 

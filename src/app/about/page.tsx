@@ -107,7 +107,9 @@ export default function About() {
             <p className={s.muted}>Behind every rented engine is a deployment pipeline designed for uptime, monitoring and control. Signal quality
               means nothing without an execution layer you can trust in production.</p>
             <div className={s.byline}>
-              <img className={s.avatar} src="/about/elliott-headshot.jpg" width={120} height={120} alt="Elliott Hamilton" />
+              <span className={s.avatarRing}>
+                <img className={s.avatar} src="/about/elliott-headshot.jpg" width={320} height={320} alt="Elliott Hamilton" />
+              </span>
               <div><strong>Elliott Hamilton</strong><span>Infrastructure &amp; Deployment Engineer</span></div>
             </div>
           </div>
