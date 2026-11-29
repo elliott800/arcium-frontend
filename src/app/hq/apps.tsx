@@ -8,6 +8,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import s from './hq.module.css';
+import UsMacro from './UsMacro';
 
 export interface AppDef { id: string; title: string; summary: string; Body?: () => React.ReactNode }
 
@@ -93,6 +94,7 @@ function DiscordHub() {
 const SERVICES: AppDef[] = [
   { id: 'datahub', title: 'Data Hub', summary: 'Recording lists and recorded streams.', Body: DataHub },
   { id: 'discordhub', title: 'Discord Hub', summary: 'The Arcium Discord.', Body: DiscordHub },
+  { id: 'us-macro', title: 'US Macro', summary: 'Domestic macro: US readings, factors and charts.', Body: UsMacro },
   ...([
     ['factory', 'Factory', 'Machines, silos, engines, the optimizer, models and portfolios.'],
     ['fusion', 'Fusion Analysis', 'Macro analysis and the Fusion modules.'],
