@@ -18,9 +18,9 @@ interface FactorRow {
   stats?: { average?: number; pct_at_or_below?: number; yoy_change?: number };
 }
 interface Chart { id: string; name: string; lines?: Line[]; needs?: string | null; index?: number }
-interface Nation { code: string; name: string; region: string }
+interface Nation { code: string; name: string; region: string; watch?: boolean }
 interface FlagRow {
-  code: string; name: string; region: string; asof: string | null; recorded: boolean; status: string | null;
+  code: string; name: string; region: string; asof: string | null; recorded: boolean; status: string | null; watch?: boolean;
   values: Record<string, number | null>; signals: Record<string, number | null>;
   notes: Record<string, string>; note_signals: Record<string, number | null>;
   bear: number | null; bull: number | null;
@@ -29,8 +29,13 @@ interface FlagsData {
   asof: string | null; regions: string[]; rows: FlagRow[];
   checks: { key: string; title: string; unit: string; help: string }[]; notes: { key: string; title: string; help: string }[];
 }
+interface Headline {
+  time: string; code: string; name: string; region: string; watch: boolean; kind: string; title: string; source: string; link: string;
+}
+interface NewsData { hours: number; asof: string | null; rows: Headline[] }
 interface MacroData {
   asof: string | null; years: number | 'max'; error?: string; nation: string; nations: Nation[]; flags: FlagsData | null;
+  news: NewsData | null;
   factors: { rows?: FactorRow[]; score?: { bullish: number; neutral: number; bearish: number; read: number; score: number } } | null;
   dashboard: { sections?: { title: string; charts: Chart[] }[] } | null;
 }
@@ -136,7 +141,10 @@ function cell(v: number | null | undefined, unit: string): string {
   return fmt(v);
 }
 const sigClass = (s: number | null | undefined) => (s === -1 ? m.cBear : s === 1 ? m.cBull : s === null || s === undefined ? m.cNa : '');
-const STATUS_CLASS: Record<string, string> = { 'Crisis warning': m.sCrisis, Watch: m.sWatch, Neutral: m.sNeutral, Bullish: m.sBull };
+const STATUS_CLASS: Record<string, string> = {
+  'Crisis warning': m.sCrisis, Watch: m.sWatch, Neutral: m.sNeutral, Bullish: m.sBull, Monitoring: m.sMonitor,
+};
+const WATCH_CHECKS = new Set(['yield_curve']);     // the only check a monitor-only nation keeps
 
 function Flags({ data, nation, onPick }: { data: FlagsData; nation: string; onPick: (code: string) => void }) {
   const cols = data.checks.length + 3 + data.notes.length;
@@ -164,14 +172,17 @@ function Flags({ data, nation, onPick }: { data: FlagsData; nation: string; onPi
           return [
             region !== 'Global' && <tr key={`h-${region}`} className={m.region}><td colSpan={cols}>{region}</td></tr>,
             ...rows.map(r => (
-              <tr key={r.code} className={`${m.sheetRow} ${r.code === nation ? m.picked : ''}`} onClick={() => onPick(r.code)}
-                title={r.recorded ? `Flags as of ${r.asof ? day(Date.parse(r.asof)) : '–'}` : 'Not recorded yet'}>
-                <td className={m.sticky}>{r.name}</td>
-                {data.checks.map(c => (
-                  <td key={c.key} className={`${m.num} ${sigClass(r.signals[c.key])}`}>{cell(r.values[c.key], c.unit)}</td>
+              <tr key={r.code} className={`${m.sheetRow} ${r.code === nation ? m.picked : ''} ${r.watch ? m.watchRow : ''}`}
+                onClick={() => onPick(r.code)}
+                title={`${r.watch ? 'Monitor only: yield curve, sovereign rating and crisis news. ' : ''}${
+                  r.recorded ? `Flags as of ${r.asof ? day(Date.parse(r.asof)) : '–'}` : 'Not recorded yet'}`}>
+                <td className={`${m.sticky} ${r.watch ? m.watchName : ''}`}>{r.name}</td>
+                {data.checks.map(c => (r.watch && !WATCH_CHECKS.has(c.key)
+                  ? <td key={c.key} className={m.off} />
+                  : <td key={c.key} className={`${m.num} ${sigClass(r.signals[c.key])}`}>{cell(r.values[c.key], c.unit)}</td>
                 ))}
-                <td className={`${m.num} ${(r.bear ?? 0) > 0 ? m.redText : ''}`}>{r.bear ?? '–'}</td>
-                <td className={`${m.num} ${(r.bull ?? 0) > 0 ? m.greenText : ''}`}>{r.bull ?? '–'}</td>
+                <td className={`${m.num} ${r.watch ? m.off : (r.bear ?? 0) > 0 ? m.redText : ''}`}>{r.watch ? '' : r.bear ?? '–'}</td>
+                <td className={`${m.num} ${r.watch ? m.off : (r.bull ?? 0) > 0 ? m.greenText : ''}`}>{r.watch ? '' : r.bull ?? '–'}</td>
                 <td className={`${m.status} ${STATUS_CLASS[r.status ?? ''] ?? ''}`}>{r.status ?? (r.recorded ? '–' : 'pending')}</td>
                 {data.notes.map(n => (
                   <td key={n.key} className={`${m.note} ${r.note_signals[n.key] === -1 ? m.redText : r.note_signals[n.key] === 1 ? m.greenText : ''}`}
@@ -185,7 +196,63 @@ function Flags({ data, nation, onPick }: { data: FlagsData; nation: string; onPi
       <p className={m.muted}>Hover a column heading for its rule; click a nation to open its charts and factors. Status: Crisis
         warning when bearish flags are over 75% of the flags or any crisis note flags; otherwise Bullish, Neutral or Watch on
         (bullish − bearish) ÷ flags against ±20%. GDP and the GDP estimate count double. n/a: no current figure.
+        Greyed nations are monitor only (too little published data for the checks): their yield curve, sovereign rating
+        and crisis news are watched, and their status is Crisis warning when a crisis note flags, else Monitoring.
         {data.asof ? ` Flags as of ${day(Date.parse(data.asof))}.` : ''}</p>
+    </section>
+  );
+}
+
+const KINDS = ['war', 'unrest', 'disaster', 'pandemic', 'financial'] as const;
+const KIND_CLASS: Record<string, string> = {
+  war: m.kWar, unrest: m.kUnrest, disaster: m.kDisaster, pandemic: m.kPandemic, financial: m.kFinancial,
+};
+const ago = (iso: string) => {
+  const min = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60_000));
+  return min < 60 ? `${min}m` : min < 48 * 60 ? `${Math.floor(min / 60)}h` : `${Math.floor(min / 1440)}d`;
+};
+
+// the crisis news feed: every nation's crisis headlines, newest first; filter by nation scope and kind
+function News({ data, nation, name, onPick }: { data: NewsData; nation: string; name: string; onPick: (code: string) => void }) {
+  const [scope, setScope] = useState<'all' | 'nation' | 'watch'>('all');
+  const [kinds, setKinds] = useState<Set<string>>(new Set(KINDS));
+  const rows = data.rows.filter(r => kinds.has(r.kind)
+    && (scope === 'all' || (scope === 'nation' ? r.code === nation : r.watch)));
+  const toggle = (k: string) => setKinds(s => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; });
+  return (
+    <section>
+      <h3 className={m.h3}>Crisis news</h3>
+      <div className={m.newsBar}>
+        <div className={m.tabs} role="group" aria-label="Nations">
+          <button aria-pressed={scope === 'all'} onClick={() => setScope('all')}>All nations</button>
+          <button aria-pressed={scope === 'nation'} onClick={() => setScope('nation')}>{name}</button>
+          <button aria-pressed={scope === 'watch'} onClick={() => setScope('watch')}>Monitor only</button>
+        </div>
+        <div className={m.kinds} role="group" aria-label="Kinds">
+          {KINDS.map(k => (
+            <button key={k} aria-pressed={kinds.has(k)} className={`${m.kind} ${kinds.has(k) ? KIND_CLASS[k] : ''}`}
+              onClick={() => toggle(k)}>{k}</button>
+          ))}
+        </div>
+        <span className={m.muted}>{rows.length} of {data.rows.length} in {data.hours}h</span>
+      </div>
+      <div className={m.newsWrap}>
+        {rows.length ? (
+          <ul className={m.news}>{rows.map(r => (
+            <li key={`${r.code}-${r.time}-${r.title}`}>
+              <time dateTime={r.time} title={new Date(r.time).toLocaleString()}>{ago(r.time)}</time>
+              <button className={`${m.newsNation} ${r.watch ? m.watchName : ''}`} onClick={() => onPick(r.code)}>{r.name}</button>
+              <span className={`${m.kind} ${KIND_CLASS[r.kind] ?? ''}`}>{r.kind}</span>
+              {r.link
+                ? <a href={r.link} target="_blank" rel="noopener noreferrer">{r.title}</a>
+                : <span>{r.title}</span>}
+              {r.source && <small>{r.source}</small>}
+            </li>
+          ))}</ul>
+        ) : <p className={m.muted}>No crisis headlines {scope === 'nation' ? `for ${name} ` : ''}in the last {data.hours} hours.</p>}
+      </div>
+      <p className={m.muted}>Google News headlines naming the nation with crisis terms (war, unrest, disaster, pandemic,
+        financial), checked every 15 minutes. Headlines are matched by keyword, so some are not crises.</p>
     </section>
   );
 }
@@ -300,7 +367,9 @@ export default function UsMacro() {
           <select value={nation} onChange={e => setNation(e.target.value)} aria-label="Nation">
             {regions.map(rg => (
               <optgroup key={rg} label={rg}>
-                {nations.filter(n => n.region === rg).map(n => <option key={n.code} value={n.code}>{n.name}</option>)}
+                {nations.filter(n => n.region === rg).map(n => (
+                  <option key={n.code} value={n.code}>{n.name}{n.watch ? ' (monitor only)' : ''}</option>
+                ))}
               </optgroup>
             ))}
           </select>
@@ -317,6 +386,7 @@ export default function UsMacro() {
       {!shown ? (!err && <p className={m.muted}>Loading {name}…</p>) : (
         <div className={m.body}>
           {tab === 'Factors' && shown.flags && <Flags data={shown.flags} nation={nation} onPick={setNation} />}
+          {tab === 'Factors' && shown.news && <News data={shown.news} nation={nation} name={name} onPick={setNation} />}
           {tab === 'Factors' && shown.factors && (
             <section><h3 className={m.h3}>{name} factors</h3><Factors data={shown.factors} /></section>
           )}
@@ -324,7 +394,7 @@ export default function UsMacro() {
         </div>
       )}
       <p className={m.foot}>Sources: FRED, Cboe, Yahoo Finance, BIS, OECD, Eurostat, STOXX, sovereign ratings, GDACS, WHO and
-        GDELT, recorded by the Arcium Data Hub.</p>
+        GDELT, Google News and the Bank of Russia, recorded by the Arcium Data Hub.</p>
     </div>
   );
 }

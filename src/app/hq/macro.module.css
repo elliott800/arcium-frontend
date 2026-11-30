@@ -65,7 +65,35 @@
 .sWatch { background: #ffc000; color: #1d2430; }
 .sNeutral { background: #f2f2f2; color: #1d2430; }
 .sBull { background: #00843d; color: #fff; }
+.sMonitor { background: #e9ecef; color: #4a5566; }
+.watchRow td { background: #f7f8fa; }
+.watchName { color: #9aa5b3 !important; font-weight: 500; }
+.off { background: #eceef1 !important; }
 .noteHead { min-width: 180px; }
+
+/* crisis news feed */
+.newsBar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 6px; }
+.kinds { display: flex; flex-wrap: wrap; gap: 4px; }
+.kind { display: inline-block; padding: 0 7px; border: 1px solid #dde2e8; border-radius: 10px; background: #fff;
+  color: #6b7685; font: inherit; font-size: 11px; line-height: 18px; text-transform: capitalize; cursor: default; }
+button.kind { cursor: pointer; }
+.kWar { background: #fdecea; border-color: #f3c2bd; color: #a12b1f; }
+.kUnrest { background: #fff4e0; border-color: #f2d49b; color: #8a5a00; }
+.kDisaster { background: #e8f1fb; border-color: #b8d3f0; color: #1f5fa3; }
+.kPandemic { background: #f1ebfa; border-color: #d3c3ee; color: #5b3a96; }
+.kFinancial { background: #eef1f4; border-color: #cfd6de; color: #37414f; }
+.newsWrap { max-height: 50vh; overflow: auto; background: #fff; border: 1px solid #dde2e8; border-radius: 6px; }
+.news { margin: 0; padding: 0; list-style: none; font-size: 13px; }
+.news li { display: flex; align-items: baseline; gap: 8px; padding: 5px 10px; border-bottom: 1px solid #eef1f4; }
+.news li:last-child { border-bottom: 0; }
+.news time { flex: none; width: 30px; color: #6b7685; font-size: 12px; font-variant-numeric: tabular-nums; text-align: right; }
+.newsNation { flex: none; width: 120px; padding: 0; border: 0; background: none; font: inherit; font-weight: 600;
+  text-align: left; color: #1d2430; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.newsNation:hover { color: #0b8fd0; }
+.news .kind { flex: none; }
+.news a { color: #1d2430; text-decoration: none; }
+.news a:hover { color: #0b8fd0; text-decoration: underline; }
+.news small { flex: none; margin-left: auto; padding-left: 8px; color: #6b7685; white-space: nowrap; }
 .note { max-width: 260px; overflow: hidden; text-overflow: ellipsis; font-size: 11px; }
 
 /* charts */
