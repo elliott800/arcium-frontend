@@ -72,14 +72,23 @@ async function load(nation: string): Promise<MacroBody> {
   return s.body;
 }
 
-// every `points` array inside the items, cut to points at or after `from`
+// a series cut to points at or after `from`; the value in force at `from` (the last earlier point) is carried to it, so a
+// series that last changed before the window (a rating unchanged for decades) still shows
+function clipPoints(pts: Pt[], from: number): Pt[] {
+  const i = pts.findIndex(p => p[0] >= from);
+  if (i === 0) return pts;
+  if (i === -1) return [];                   // nothing since: stale, not drawn as if current
+  return [[from, pts[i - 1][1]], ...pts.slice(i)];
+}
+
+// every `points` array inside the items, cut to the window from `from`
 function clip<T>(o: T, from: number | null): T {
   if (from === null) return o;
   if (Array.isArray(o)) return o.map(x => clip(x, from)) as T;
   if (o && typeof o === 'object') {
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(o as Record<string, unknown>)) {
-      out[k] = k === 'points' && Array.isArray(v) ? (v as Pt[]).filter(p => p[0] >= from) : clip(v, from);
+      out[k] = k === 'points' && Array.isArray(v) ? clipPoints(v as Pt[], from) : clip(v, from);
     }
     return out as T;
   }
