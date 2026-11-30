@@ -66,7 +66,7 @@
 .sNeutral { background: #f2f2f2; color: #1d2430; }
 .sBull { background: #00843d; color: #fff; }
 .sMonitor { background: #e9ecef; color: #4a5566; }
-.watchRow td { background: #f7f8fa; }
+.watchRow td.sticky { background: #f7f8fa; }
 .watchName { color: #9aa5b3 !important; font-weight: 500; }
 .off { background: #eceef1 !important; }
 .noteHead { min-width: 180px; }
