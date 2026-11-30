@@ -97,8 +97,8 @@ function DiscordHub() {
 const SERVICES: AppDef[] = [
   { id: 'datahub', title: 'Data Hub', summary: 'Recording lists and recorded streams.', Body: DataHub },
   { id: 'discordhub', title: 'Discord Hub', summary: 'The Arcium Discord.', Body: DiscordHub },
-  { id: 'us-macro', title: 'US Macro', summary: 'Domestic macro: US readings, factors and charts.', Body: UsMacro,
-    size: { w: 900, h: 620 } },
+  { id: 'us-macro', title: 'Macro', summary: 'US and global macro: charts, factors and the crisis flags of every nation.', Body: UsMacro,
+    size: { w: 1120, h: 680 } },
   ...([
     ['factory', 'Factory', 'Machines, silos, engines, the optimizer, models and portfolios.'],
     ['fusion', 'Fusion Analysis', 'Macro analysis and the Fusion modules.'],

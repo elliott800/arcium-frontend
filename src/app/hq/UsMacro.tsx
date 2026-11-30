@@ -1,8 +1,11 @@
 'use client';
 
-// /hq "US Macro": the domestic macro dashboard as an app window. The dashboard charts, and the factor table (each
-// factor bullish / neutral / bearish against its levels, with the overall score). Data from /api/macro/us (the Data Hub API's macro analytics); refreshed
-// every five minutes while open.
+// /hq "Macro": the macro dashboard as an app window, for the nation picked in the selector (the United States by
+// default; every economy of the global crisis flags, grouped by region). Charts: the nation's dashboard. Factors: the
+// global crisis flags grid (the Macro_Workbook Flags sheet: every nation's checks red = bearish / green = bullish, the
+// counts, the status and the crisis notes; click a nation to open it), then the nation's factor table (each factor
+// bullish / neutral / bearish against its levels, with the overall score). Data from /api/macro/us (the Data Hub API's
+// macro analytics); refreshed every five minutes while open.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import m from './macro.module.css';
@@ -15,8 +18,19 @@ interface FactorRow {
   stats?: { average?: number; pct_at_or_below?: number; yoy_change?: number };
 }
 interface Chart { id: string; name: string; lines?: Line[]; needs?: string | null; index?: number }
+interface Nation { code: string; name: string; region: string }
+interface FlagRow {
+  code: string; name: string; region: string; asof: string | null; recorded: boolean; status: string | null;
+  values: Record<string, number | null>; signals: Record<string, number | null>;
+  notes: Record<string, string>; note_signals: Record<string, number | null>;
+  bear: number | null; bull: number | null;
+}
+interface FlagsData {
+  asof: string | null; regions: string[]; rows: FlagRow[];
+  checks: { key: string; title: string; unit: string; help: string }[]; notes: { key: string; title: string; help: string }[];
+}
 interface MacroData {
-  asof: string | null; years: number | 'max'; error?: string;
+  asof: string | null; years: number | 'max'; error?: string; nation: string; nations: Nation[]; flags: FlagsData | null;
   factors: { rows?: FactorRow[]; score?: { bullish: number; neutral: number; bearish: number; read: number; score: number } } | null;
   dashboard: { sections?: { title: string; charts: Chart[] }[] } | null;
 }
@@ -114,6 +128,68 @@ function LineChart({ lines }: { lines: Line[] }) {
   );
 }
 
+// a flag cell as the sheet shows it: points to 2 places, moves as %, percentiles as whole %
+function cell(v: number | null | undefined, unit: string): string {
+  if (v === null || v === undefined || !Number.isFinite(v)) return 'n/a';
+  if (unit === 'pct') return `${(v * 100).toFixed(1)}%`;
+  if (unit === 'pctile') return `${Math.round(v * 100)}%`;
+  return fmt(v);
+}
+const sigClass = (s: number | null | undefined) => (s === -1 ? m.cBear : s === 1 ? m.cBull : s === null || s === undefined ? m.cNa : '');
+const STATUS_CLASS: Record<string, string> = { 'Crisis warning': m.sCrisis, Watch: m.sWatch, Neutral: m.sNeutral, Bullish: m.sBull };
+
+function Flags({ data, nation, onPick }: { data: FlagsData; nation: string; onPick: (code: string) => void }) {
+  const cols = data.checks.length + 3 + data.notes.length;
+  return (
+    <section>
+      <h3 className={m.h3}>Crisis flags</h3>
+      <div className={m.sheetWrap}><table className={m.sheet}>
+        <thead>
+          <tr className={m.band}>
+            <th />
+            <th colSpan={data.checks.length}>Checks (red = bearish flag, green = bullish flag)</th>
+            <th colSpan={3}>Count</th>
+            <th colSpan={data.notes.length}>Crisis notes (red text = flag)</th>
+          </tr>
+          <tr>
+            <th className={m.sticky}>Economy</th>
+            {data.checks.map(c => <th key={c.key} title={c.help}>{c.title}</th>)}
+            <th>Bearish</th><th>Bullish</th><th>Status</th>
+            {data.notes.map(n => <th key={n.key} title={n.help} className={m.noteHead}>{n.title}</th>)}
+          </tr>
+        </thead>
+        <tbody>{data.regions.map(region => {
+          const rows = data.rows.filter(r => r.region === region);
+          if (!rows.length) return null;
+          return [
+            region !== 'Global' && <tr key={`h-${region}`} className={m.region}><td colSpan={cols}>{region}</td></tr>,
+            ...rows.map(r => (
+              <tr key={r.code} className={`${m.sheetRow} ${r.code === nation ? m.picked : ''}`} onClick={() => onPick(r.code)}
+                title={r.recorded ? `Flags as of ${r.asof ? day(Date.parse(r.asof)) : '–'}` : 'Not recorded yet'}>
+                <td className={m.sticky}>{r.name}</td>
+                {data.checks.map(c => (
+                  <td key={c.key} className={`${m.num} ${sigClass(r.signals[c.key])}`}>{cell(r.values[c.key], c.unit)}</td>
+                ))}
+                <td className={`${m.num} ${(r.bear ?? 0) > 0 ? m.redText : ''}`}>{r.bear ?? '–'}</td>
+                <td className={`${m.num} ${(r.bull ?? 0) > 0 ? m.greenText : ''}`}>{r.bull ?? '–'}</td>
+                <td className={`${m.status} ${STATUS_CLASS[r.status ?? ''] ?? ''}`}>{r.status ?? (r.recorded ? '–' : 'pending')}</td>
+                {data.notes.map(n => (
+                  <td key={n.key} className={`${m.note} ${r.note_signals[n.key] === -1 ? m.redText : r.note_signals[n.key] === 1 ? m.greenText : ''}`}
+                    title={r.notes[n.key] || undefined}>{r.notes[n.key] || ''}</td>
+                ))}
+              </tr>
+            )),
+          ];
+        })}</tbody>
+      </table></div>
+      <p className={m.muted}>Hover a column heading for its rule; click a nation to open its charts and factors. Status: Crisis
+        warning when bearish flags are over 75% of the flags or any crisis note flags; otherwise Bullish, Neutral or Watch on
+        (bullish − bearish) ÷ flags against ±20%. GDP and the GDP estimate count double. n/a: no current figure.
+        {data.asof ? ` Flags as of ${day(Date.parse(data.asof))}.` : ''}</p>
+    </section>
+  );
+}
+
 function Factors({ data }: { data: NonNullable<MacroData['factors']> }) {
   const [open, setOpen] = useState<string | null>(null);
   const rows = (data.rows ?? []).filter(r => r.kind !== 'heading');
@@ -191,27 +267,44 @@ function Charts({ data }: { data: NonNullable<MacroData['dashboard']> }) {
 export default function UsMacro() {
   const [tab, setTab] = useState<(typeof TABS)[number]>('Charts');
   const [years, setYears] = useState<string>('10');
+  const [nation, setNation] = useState('US');
+  const [nations, setNations] = useState<Nation[]>([{ code: 'US', name: 'United States', region: 'North America' }]);
   const [data, setData] = useState<MacroData | null>(null);
   const [err, setErr] = useState('');
-  const load = useCallback(async (y: string) => {
+  const load = useCallback(async (y: string, n: string, live: () => boolean) => {
     try {
-      const r = await fetch(`/api/macro/us?years=${y}`, { cache: 'no-store' });
+      const r = await fetch(`/api/macro/us?years=${y}&nation=${n}`, { cache: 'no-store' });
       const d = await r.json() as MacroData;
       if (!r.ok) throw new Error(d.error || `Request failed (${r.status})`);
+      if (!live()) return;
       setData(d); setErr('');
-    } catch (e) { setErr((e as Error).message); }
+      if (d.nations?.length) setNations(d.nations);
+    } catch (e) { if (live()) setErr((e as Error).message); }
   }, []);
   useEffect(() => {
     let live = true;
-    const run = () => { if (live) void load(years); };
+    const run = () => { if (live) void load(years, nation, () => live); };
     run();
     const t = setInterval(run, REFRESH_MS);
     return () => { live = false; clearInterval(t); };
-  }, [years, load]);
+  }, [years, nation, load]);
+  const regions = useMemo(() => [...new Set(nations.map(n => n.region))], [nations]);
+  const name = nations.find(n => n.code === nation)?.name ?? nation;
+  const shown = data && data.nation === nation ? data : null;
   return (
     <div className={m.root}>
       <div className={m.head}>
-        <h2>US Macro</h2>
+        <h2>{nation === 'US' ? 'US' : name} Macro</h2>
+        <label className={m.pick}>
+          <span>Nation</span>
+          <select value={nation} onChange={e => setNation(e.target.value)} aria-label="Nation">
+            {regions.map(rg => (
+              <optgroup key={rg} label={rg}>
+                {nations.filter(n => n.region === rg).map(n => <option key={n.code} value={n.code}>{n.name}</option>)}
+              </optgroup>
+            ))}
+          </select>
+        </label>
         <div className={m.tabs} role="tablist">
           {TABS.map(t => <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>{t}</button>)}
         </div>
@@ -221,13 +314,17 @@ export default function UsMacro() {
         <small className={m.muted}>{data?.asof ? `Updated ${new Date(data.asof).toLocaleTimeString()}` : ''}</small>
       </div>
       {err && <p className={m.err}>Couldn’t load the macro data: {err}</p>}
-      {!data ? (!err && <p className={m.muted}>Loading…</p>) : (
+      {!shown ? (!err && <p className={m.muted}>Loading {name}…</p>) : (
         <div className={m.body}>
-          {tab === 'Factors' && data.factors && <Factors data={data.factors} />}
-          {tab === 'Charts' && data.dashboard && <Charts data={data.dashboard} />}
+          {tab === 'Factors' && shown.flags && <Flags data={shown.flags} nation={nation} onPick={setNation} />}
+          {tab === 'Factors' && shown.factors && (
+            <section><h3 className={m.h3}>{name} factors</h3><Factors data={shown.factors} /></section>
+          )}
+          {tab === 'Charts' && shown.dashboard && <Charts data={shown.dashboard} />}
         </div>
       )}
-      <p className={m.foot}>Sources: FRED, Cboe, Yahoo Finance and sovereign ratings, recorded by the Arcium Data Hub.</p>
+      <p className={m.foot}>Sources: FRED, Cboe, Yahoo Finance, BIS, OECD, Eurostat, STOXX, sovereign ratings, GDACS, WHO and
+        GDELT, recorded by the Arcium Data Hub.</p>
     </div>
   );
 }
