@@ -21,7 +21,7 @@ interface Chart { id: string; name: string; lines?: Line[]; needs?: string | nul
 interface Nation { code: string; name: string; region: string; watch?: boolean }
 interface FlagRow {
   code: string; name: string; region: string; asof: string | null; recorded: boolean; status: string | null; watch?: boolean;
-  values: Record<string, number | null>; signals: Record<string, number | null>;
+  values: Record<string, number | null>; signals: Record<string, number | null>; pctiles?: Record<string, number | null>;
   notes: Record<string, string>; note_signals: Record<string, number | null>;
   bear: number | null; bull: number | null;
 }
@@ -144,6 +144,8 @@ const sigClass = (s: number | null | undefined) => (s === -1 ? m.cBear : s === 1
 const STATUS_CLASS: Record<string, string> = {
   'Crisis warning': m.sCrisis, Watch: m.sWatch, Neutral: m.sNeutral, Bullish: m.sBull, Monitoring: m.sMonitor,
 };
+const pctTitle = (q: number | null | undefined) => (q === null || q === undefined ? undefined
+  : `${Math.round(q * 100)}th percentile of its own history`);
 const WATCH_CHECKS = new Set(['yield_curve']);     // the only check a monitor-only nation keeps
 
 function Flags({ data, nation, onPick }: { data: FlagsData; nation: string; onPick: (code: string) => void }) {
@@ -193,7 +195,8 @@ function Flags({ data, nation, onPick }: { data: FlagsData; nation: string; onPi
                 <td className={`${m.num} ${r.watch ? m.off : (r.bull ?? 0) > 0 ? m.greenText : ''}`}>{r.watch ? '' : r.bull ?? '–'}</td>
                 {data.checks.map(c => (r.watch && !WATCH_CHECKS.has(c.key)
                   ? <td key={c.key} className={`${m.off} ${divide(c.key)}`} />
-                  : <td key={c.key} className={`${m.num} ${sigClass(r.signals[c.key])} ${divide(c.key)}`}>{cell(r.values[c.key], c.unit)}</td>
+                  : <td key={c.key} className={`${m.num} ${sigClass(r.signals[c.key])} ${divide(c.key)}`}
+                      title={pctTitle(r.pctiles?.[c.key])}>{cell(r.values[c.key], c.unit)}</td>
                 ))}
                 {data.notes.map((n, i) => (
                   <td key={n.key} className={`${m.note} ${i === 0 ? m.groupStart : ''} ${r.note_signals[n.key] === -1 ? m.redText : r.note_signals[n.key] === 1 ? m.greenText : ''}`}
@@ -204,7 +207,10 @@ function Flags({ data, nation, onPick }: { data: FlagsData; nation: string; onPi
           ];
         })}</tbody>
       </table></div>
-      <p className={m.muted}>Hover a column heading for its rule; click a nation to open its charts and factors. Status: Crisis
+      <p className={m.muted}>Each check is ranked against its own full history: above its 70th percentile or below its 30th
+        flags bullish or bearish (the direction depends on the check; hover a heading for its rule, a cell for its
+        percentile). An inverted yield curve and the Sahm rule (0.50+) flag bearish on their own. Click a nation to open
+        its charts and factors. Status: Crisis
         warning when bearish flags are over 75% of the flags or any crisis note flags; otherwise Bullish, Neutral or Watch on
         (bullish − bearish) ÷ flags against ±20%. GDP and the GDP estimate count double. n/a: no current figure.
         Greyed nations are monitor only (too little published data for the checks): their yield curve, sovereign rating
@@ -418,10 +424,10 @@ export default function UsMacro() {
       {!shown ? (!err && <p className={m.muted}>Loading {name}…</p>) : (
         <div className={m.body}>
           {tab === 'Factors' && shown.flags && <Flags data={shown.flags} nation={nation} onPick={setNation} />}
-          {tab === 'Factors' && shown.news && <News data={shown.news} nations={nations} onPick={setNation} />}
           {tab === 'Factors' && shown.factors && (
             <section><h3 className={m.h3}>{name} factors</h3><Factors data={shown.factors} /></section>
           )}
+          {tab === 'Factors' && shown.news && <News data={shown.news} nations={nations} onPick={setNation} />}
           {tab === 'Charts' && shown.dashboard && <Charts data={shown.dashboard} />}
         </div>
       )}
