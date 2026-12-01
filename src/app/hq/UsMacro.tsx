@@ -270,7 +270,7 @@ const pctTitle = (q: number | null | undefined) => (q === null || q === undefine
 const WATCH_CHECKS = new Set(['yield_curve']);     // the only check a monitor-only nation keeps
 
 // the crisis columns: the sovereign rating as text, then one narrow flag column per news category: ⚑ and the
-// nation's headline count (48 hours); red when the matching crisis note flags (GDACS quake alert, WHO outbreak,
+// nation's headline count (48 hours); red when the matching crisis note flags and an article of that kind is in the 48 hours (GDACS quake alert, WHO outbreak,
 // GDELT war escalation); Financial shows only on a financial-crisis signal (put/call above 1.20, an inverted curve or a sovereign downgrade, made or expected). The flag opens those headlines in the news viewer.
 const TEXT_NOTES = ['rating', 'rating_prev'];
 // a nation's financial-crisis signal, or null: put/call above 1.20, an inverted curve (its lowest spread below 0), or a
@@ -364,7 +364,8 @@ function Flags({ data, nation, onPick, news, onFocus }: {
                   // Financial flags only on a financial-crisis signal: put/call above 1.20 (extreme fear), an inverted
                   // yield curve (any spread below 0) or a sovereign downgrade (made or expected); its headlines show only then
                   const fin = f.key === 'financial' ? financialSignal(r) : null;
-                  const flagged = f.key === 'financial' ? !!fin : r.note_signals[f.note] === -1;
+                  // a crisis is active only with an article of its kind in the last 48 hours
+                  const flagged = hits > 0 && (f.key === 'financial' ? !!fin : r.note_signals[f.note] === -1);
                   if (f.key === 'financial' && !fin) return <td key={f.key} className={`${m.flagCol} ${i === 0 ? m.groupStart : ''}`} />;
                   const text = [fin ?? r.notes[f.note], `${hits} ${f.key} article${hits === 1 ? '' : 's'} in 48h, ${today} in the last 24h`]
                     .filter(Boolean).join(' · ');
@@ -387,7 +388,7 @@ function Flags({ data, nation, onPick, news, onFocus }: {
         percentile). An inverted yield curve and the Sahm rule (0.50+) flag bearish on their own. Capacity and
         put/call use classic bands instead: capacity 75–90% bullish, above 90% or below 75% bearish; put/call above 1.20
         bullish, below 0.66 bearish. Click a nation to open
-        its charts and factors; click a ⚑ to read that nation’s headlines of that kind (red: the crisis note flags — a GDACS quake alert, a WHO outbreak notice, a GDELT war escalation; Financial appears only on a financial-crisis signal: put/call above 1.20, an inverted yield curve, or a sovereign downgrade in the last 30 days or a negative outlook; hover for its text). Status: Crisis
+        its charts and factors; click a ⚑ to read that nation’s headlines of that kind (red: the crisis note flags — a GDACS quake alert, a WHO outbreak notice, a GDELT war escalation; Financial appears only on a financial-crisis signal: put/call above 1.20, an inverted yield curve, or a sovereign downgrade in the last 30 days or a negative outlook; hover for its text). A crisis is active (red, and counted in Status) only while the nation has an article of that kind in the last 48 hours; WHO outbreak notices count as pandemic articles. Status: Crisis
         warning when bearish flags are over 75% of the flags or any crisis note flags; otherwise Bullish, Neutral or Watch on
         (bullish − bearish) ÷ flags against ±20%. GDP and the GDP estimate count double. n/a: no current figure.
         Greyed nations are monitor only (too little published data for the checks): their yield curve, sovereign rating
@@ -454,7 +455,7 @@ function News({ data, nations, onPick, focus }: {
           </select>
         </label>
         <span className={m.muted}>{rows.length} headlines from {byNation.length} nation{byNation.length === 1 ? '' : 's'} in
-          the last {data.hours} hours</span>
+          the last {data.hours} hours (WHO outbreak notices included)</span>
       </div>
       <div className={m.newsWrap}>
         {!byNation.length && <p className={`${m.muted} ${m.newsEmpty}`}>No crisis headlines in the last {data.hours} hours.</p>}
@@ -473,6 +474,9 @@ function News({ data, nations, onPick, focus }: {
               </button>
               {nOpen && (
                 <div className={m.nationBody}>
+                  {focus && focus.code === g.code && focus.kinds.filter(k => !g.items.some(r => r.kind === k)).map(k => (
+                    <p key={`none-${k}`} className={m.muted}>No {k} articles for {g.name} in the last {data.hours} hours.</p>
+                  ))}
                   {KINDS.filter(k => g.items.some(r => r.kind === k)).map(k => {
                     const items = g.items.filter(r => r.kind === k);
                     const key = `${g.code}:${k}`;
