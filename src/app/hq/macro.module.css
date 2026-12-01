@@ -158,3 +158,7 @@ button.kind { cursor: pointer; }
 .tipRow i { flex: none; width: 10px; height: 3px; border-radius: 2px; }
 .tipRow b { font-variant-numeric: tabular-nums; color: #1d2430; }
 .tipRow span { color: #6b7685; }
+
+.customLb { display: inline-flex; align-items: center; gap: 4px; }
+.customLb input { width: 56px; padding: 3px 6px; border: 1px solid #cfd6de; border-radius: 5px; font: inherit; font-size: 12px; }
+.customLb select { padding: 3px 4px; border: 1px solid #cfd6de; border-radius: 5px; background: #fff; font: inherit; font-size: 12px; }

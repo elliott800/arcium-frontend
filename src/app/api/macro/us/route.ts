@@ -22,7 +22,7 @@ const NATION = /^[A-Z]{2,8}$/;
 type Pt = [number, number];
 interface MacroBody { asof?: string; items?: Record<string, Record<string, unknown>>; assets?: Record<string, { points?: Pt[] }> }
 // the Cycle tab's cross-asset chart: stocks, high yield, commodities and the dollar
-const ASSETS = [['SPY', 'S&P 500 (SPY)'], ['JNK', 'High yield bonds (JNK)'], ['DBC', 'Commodities (DBC)'], ['UUP', 'US dollar (UUP)']] as const;
+const ASSETS = [['SPY', 'Stocks SPY'], ['JNK', 'High yield JNK'], ['DBC', 'Commodities DBC'], ['UUP', 'Dollar UUP']] as const;
 interface Slot { at: number; body: MacroBody | null; rebuilding: Promise<MacroBody> | null; lastUsed: number }
 const slots = new Map<string, Slot>();
 let timer: ReturnType<typeof setInterval> | null = null;
@@ -133,7 +133,8 @@ export async function GET(req: NextRequest) {
   const user = await requireUser(req);
   if (user instanceof NextResponse) return user;
   const y = req.nextUrl.searchParams.get('years') ?? '10';
-  const years = y === 'max' ? null : Math.min(80, Math.max(1, Number(y) || 10));
+  // any span down to about a week (a custom lookback in weeks or months sends a fraction of a year)
+  const years = y === 'max' ? null : Math.min(80, Math.max(0.015, Number(y) || 10));
   const nation = (req.nextUrl.searchParams.get('nation') ?? 'US').toUpperCase();
   if (!NATION.test(nation)) return NextResponse.json({ error: 'Unknown nation.' }, { status: 400 });
   try {

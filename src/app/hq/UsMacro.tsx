@@ -609,7 +609,7 @@ function Assets({ assets }: { assets: NonNullable<MacroData['assets']> }) {
           const last = lines[i]?.points?.[lines[i].points!.length - 1]?.[1] ?? null;
           return (
             <tr key={a.symbol}>
-              <td><b>{a.name.replace(/ \(.*\)$/, '')}</b></td><td>{a.symbol}</td>
+              <td><b>{a.name.replace(/ [A-Z]+$/, '')}</b></td><td>{a.symbol}</td>
               <td>{last === null ? '–' : fmt(last, 1)}</td>
               <td className={a.change13 === null ? '' : a.change13 >= 0 ? m.greenText : m.redText}>{pct(a.change13)}</td>
               <td className={a.change52 === null ? '' : a.change52 >= 0 ? m.greenText : m.redText}>{pct(a.change52)}</td>
@@ -646,6 +646,14 @@ function Charts({ data }: { data: NonNullable<MacroData['dashboard']> }) {
 export default function UsMacro() {
   const [tab, setTab] = useState<(typeof TABS)[number]>('Charts');
   const [years, setYears] = useState<string>('10');
+  // a custom lookback: so many weeks, months or years, sent as a fraction of a year
+  const [custom, setCustom] = useState<{ open: boolean; n: number; unit: 'w' | 'm' | 'y' }>({ open: false, n: 6, unit: 'm' });
+  const isCustom = !LOOKBACKS.some(([v]) => v === years);
+  const applyCustom = (n: number, unit: 'w' | 'm' | 'y') => {
+    const k = Math.max(1, Math.min(999, Math.round(n) || 1));
+    setCustom({ open: true, n: k, unit });
+    setYears(String(+(k * (unit === 'w' ? 7 / 365.25 : unit === 'm' ? 1 / 12 : 1)).toFixed(4)));
+  };
   const [nation, setNation] = useState('US');
   const [focus, setFocus] = useState<NewsFocus | null>(null);
   const [nations, setNations] = useState<Nation[]>([{ code: 'US', name: 'United States', region: 'North America' }]);
@@ -704,8 +712,20 @@ export default function UsMacro() {
           {TABS.map(t => <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>{t}</button>)}
         </div>
         <div className={m.tabs} aria-label="Lookback">
-          {LOOKBACKS.map(([v, label]) => <button key={v} aria-pressed={years === v} onClick={() => setYears(v)}>{label}</button>)}
+          {LOOKBACKS.map(([v, label]) => (
+            <button key={v} aria-pressed={years === v} onClick={() => { setYears(v); setCustom(c => ({ ...c, open: false })); }}>{label}</button>
+          ))}
+          <button aria-pressed={isCustom || custom.open} onClick={() => applyCustom(custom.n, custom.unit)}>Custom</button>
         </div>
+        {(custom.open || isCustom) && (
+          <span className={m.customLb}>
+            <input type="number" min={1} max={999} value={custom.n} aria-label="Lookback length"
+              onChange={e => applyCustom(Number(e.target.value), custom.unit)} />
+            <select value={custom.unit} aria-label="Lookback unit" onChange={e => applyCustom(custom.n, e.target.value as 'w' | 'm' | 'y')}>
+              <option value="w">weeks</option><option value="m">months</option><option value="y">years</option>
+            </select>
+          </span>
+        )}
         <small className={m.muted}>{data?.asof ? `Updated ${new Date(data.asof).toLocaleTimeString()}` : ''}</small>
       </div>
       {err && <p className={m.err}>Couldn’t load the macro data: {err}</p>}
