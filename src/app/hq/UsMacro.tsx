@@ -27,7 +27,7 @@ interface FlagRow {
 }
 interface FlagsData {
   asof: string | null; regions: string[]; rows: FlagRow[];
-  checks: { key: string; title: string; unit: string; help: string }[]; notes: { key: string; title: string; help: string }[];
+  checks: { key: string; title: string; unit: string; help: string; group?: string }[]; notes: { key: string; title: string; help: string }[];
 }
 interface Headline {
   time: string; code: string; name: string; region: string; watch: boolean; kind: string; title: string; source: string; link: string;
@@ -148,6 +148,15 @@ const WATCH_CHECKS = new Set(['yield_curve']);     // the only check a monitor-o
 
 function Flags({ data, nation, onPick }: { data: FlagsData; nation: string; onPick: (code: string) => void }) {
   const cols = data.checks.length + 3 + data.notes.length;
+  // the checks' groups as runs of neighbouring columns (Growth, Jobs, Prices …); each run starts with a divider
+  const groups: { name: string; span: number }[] = [];
+  const starts = new Set<string>();
+  for (const c of data.checks) {
+    const g = c.group ?? 'Checks';
+    if (groups.length && groups[groups.length - 1].name === g) groups[groups.length - 1].span++;
+    else { groups.push({ name: g, span: 1 }); starts.add(c.key); }
+  }
+  const divide = (key: string) => (starts.has(key) ? m.groupStart : '');
   return (
     <section>
       <h3 className={m.h3}>Crisis flags</h3>
@@ -155,15 +164,17 @@ function Flags({ data, nation, onPick }: { data: FlagsData; nation: string; onPi
         <thead>
           <tr className={m.band}>
             <th />
-            <th colSpan={data.checks.length}>Checks (red = bearish flag, green = bullish flag)</th>
-            <th colSpan={3}>Count</th>
-            <th colSpan={data.notes.length}>Crisis notes (red text = flag)</th>
+            <th colSpan={3}>Summary</th>
+            {groups.map(g => <th key={g.name} colSpan={g.span} className={m.groupStart}>{g.name}</th>)}
+            <th colSpan={data.notes.length} className={m.groupStart}>Crisis notes (red text = flag)</th>
           </tr>
           <tr>
             <th className={m.sticky}>Economy</th>
-            {data.checks.map(c => <th key={c.key} title={c.help}>{c.title}</th>)}
-            <th>Bearish</th><th>Bullish</th><th>Status</th>
-            {data.notes.map(n => <th key={n.key} title={n.help} className={m.noteHead}>{n.title}</th>)}
+            <th>Status</th><th>Bearish</th><th>Bullish</th>
+            {data.checks.map(c => <th key={c.key} title={c.help} className={divide(c.key)}>{c.title}</th>)}
+            {data.notes.map((n, i) => (
+              <th key={n.key} title={n.help} className={`${m.noteHead} ${i === 0 ? m.groupStart : ''}`}>{n.title}</th>
+            ))}
           </tr>
         </thead>
         <tbody>{data.regions.map(region => {
@@ -177,15 +188,15 @@ function Flags({ data, nation, onPick }: { data: FlagsData; nation: string; onPi
                 title={`${r.watch ? 'Monitor only: yield curve, sovereign rating and crisis news. ' : ''}${
                   r.recorded ? `Flags as of ${r.asof ? day(Date.parse(r.asof)) : '–'}` : 'Not recorded yet'}`}>
                 <td className={`${m.sticky} ${r.watch ? m.watchName : ''}`}>{r.name}</td>
-                {data.checks.map(c => (r.watch && !WATCH_CHECKS.has(c.key)
-                  ? <td key={c.key} className={m.off} />
-                  : <td key={c.key} className={`${m.num} ${sigClass(r.signals[c.key])}`}>{cell(r.values[c.key], c.unit)}</td>
-                ))}
+                <td className={`${m.status} ${STATUS_CLASS[r.status ?? ''] ?? ''}`}>{r.status ?? (r.recorded ? '–' : 'pending')}</td>
                 <td className={`${m.num} ${r.watch ? m.off : (r.bear ?? 0) > 0 ? m.redText : ''}`}>{r.watch ? '' : r.bear ?? '–'}</td>
                 <td className={`${m.num} ${r.watch ? m.off : (r.bull ?? 0) > 0 ? m.greenText : ''}`}>{r.watch ? '' : r.bull ?? '–'}</td>
-                <td className={`${m.status} ${STATUS_CLASS[r.status ?? ''] ?? ''}`}>{r.status ?? (r.recorded ? '–' : 'pending')}</td>
-                {data.notes.map(n => (
-                  <td key={n.key} className={`${m.note} ${r.note_signals[n.key] === -1 ? m.redText : r.note_signals[n.key] === 1 ? m.greenText : ''}`}
+                {data.checks.map(c => (r.watch && !WATCH_CHECKS.has(c.key)
+                  ? <td key={c.key} className={`${m.off} ${divide(c.key)}`} />
+                  : <td key={c.key} className={`${m.num} ${sigClass(r.signals[c.key])} ${divide(c.key)}`}>{cell(r.values[c.key], c.unit)}</td>
+                ))}
+                {data.notes.map((n, i) => (
+                  <td key={n.key} className={`${m.note} ${i === 0 ? m.groupStart : ''} ${r.note_signals[n.key] === -1 ? m.redText : r.note_signals[n.key] === 1 ? m.greenText : ''}`}
                     title={r.notes[n.key] || undefined}>{r.notes[n.key] || ''}</td>
                 ))}
               </tr>

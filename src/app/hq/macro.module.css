@@ -47,6 +47,7 @@
   text-align: center; }
 .sheet thead tr + tr th { top: 21px; }
 .band th { background: #1f3864 !important; color: #fff !important; font-weight: 600; }
+.sheet .groupStart { border-left: 2px solid #1f3864; }
 .sticky { position: sticky; left: 0; z-index: 1; background: #fff; font-weight: 600; text-align: left !important; }
 .sheet thead .sticky { z-index: 3; background: #dbe5f1; }
 .region td { background: #1f3864; color: #fff; font-weight: 700; }
