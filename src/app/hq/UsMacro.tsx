@@ -223,47 +223,68 @@ const ago = (iso: string) => {
   return min < 60 ? `${min}m` : min < 48 * 60 ? `${Math.floor(min / 60)}h` : `${Math.floor(min / 1440)}d`;
 };
 
-// the crisis news feed: every nation's crisis headlines, newest first; filter by nation scope and kind
-function News({ data, nation, name, onPick }: { data: NewsData; nation: string; name: string; onPick: (code: string) => void }) {
-  const [scope, setScope] = useState<'all' | 'nation' | 'watch'>('all');
-  const [kinds, setKinds] = useState<Set<string>>(new Set(KINDS));
-  const rows = data.rows.filter(r => kinds.has(r.kind)
-    && (scope === 'all' || (scope === 'nation' ? r.code === nation : r.watch)));
-  const toggle = (k: string) => setKinds(s => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; });
+// the crisis news feed: a nation selector (all nations, the monitor-only ones, or one nation by region), then one
+// clickable row per kind with its count, which opens to that kind's headlines, newest first
+function News({ data, nations, onPick }: { data: NewsData; nations: Nation[]; onPick: (code: string) => void }) {
+  const [scope, setScope] = useState('all');           // 'all', 'watch' or a nation code
+  const [open, setOpen] = useState<Set<string>>(new Set());
+  const regions = [...new Set(nations.map(n => n.region))];
+  const count = (code: string) => data.rows.filter(r => r.code === code).length;
+  const rows = data.rows.filter(r => (scope === 'all' ? true : scope === 'watch' ? r.watch : r.code === scope));
+  const toggle = (k: string) => setOpen(s => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; });
+  const label = scope === 'all' ? 'all nations' : scope === 'watch' ? 'the monitor-only nations'
+    : nations.find(n => n.code === scope)?.name ?? scope;
   return (
     <section>
       <h3 className={m.h3}>Crisis news</h3>
       <div className={m.newsBar}>
-        <div className={m.tabs} role="group" aria-label="Nations">
-          <button aria-pressed={scope === 'all'} onClick={() => setScope('all')}>All nations</button>
-          <button aria-pressed={scope === 'nation'} onClick={() => setScope('nation')}>{name}</button>
-          <button aria-pressed={scope === 'watch'} onClick={() => setScope('watch')}>Monitor only</button>
-        </div>
-        <div className={m.kinds} role="group" aria-label="Kinds">
-          {KINDS.map(k => (
-            <button key={k} aria-pressed={kinds.has(k)} className={`${m.kind} ${kinds.has(k) ? KIND_CLASS[k] : ''}`}
-              onClick={() => toggle(k)}>{k}</button>
-          ))}
-        </div>
-        <span className={m.muted}>{rows.length} of {data.rows.length} in {data.hours}h</span>
+        <label className={m.pick}>
+          <span>Show</span>
+          <select value={scope} onChange={e => setScope(e.target.value)} aria-label="News nations">
+            <option value="all">All nations ({data.rows.length})</option>
+            <option value="watch">Monitor-only nations ({data.rows.filter(r => r.watch).length})</option>
+            {regions.map(rg => (
+              <optgroup key={rg} label={rg}>
+                {nations.filter(n => n.region === rg).map(n => (
+                  <option key={n.code} value={n.code}>{n.name} ({count(n.code)})</option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+        </label>
+        <span className={m.muted}>{rows.length} headlines in the last {data.hours} hours</span>
       </div>
       <div className={m.newsWrap}>
-        {rows.length ? (
-          <ul className={m.news}>{rows.map(r => (
-            <li key={`${r.code}-${r.time}-${r.title}`}>
-              <time dateTime={r.time} title={new Date(r.time).toLocaleString()}>{ago(r.time)}</time>
-              <button className={`${m.newsNation} ${r.watch ? m.watchName : ''}`} onClick={() => onPick(r.code)}>{r.name}</button>
-              <span className={`${m.kind} ${KIND_CLASS[r.kind] ?? ''}`}>{r.kind}</span>
-              {r.link
-                ? <a href={r.link} target="_blank" rel="noopener noreferrer">{r.title}</a>
-                : <span>{r.title}</span>}
-              {r.source && <small>{r.source}</small>}
-            </li>
-          ))}</ul>
-        ) : <p className={m.muted}>No crisis headlines {scope === 'nation' ? `for ${name} ` : ''}in the last {data.hours} hours.</p>}
+        {KINDS.map(k => {
+          const items = rows.filter(r => r.kind === k);
+          const isOpen = open.has(k) && items.length > 0;
+          return (
+            <div key={k} className={m.kindGroup}>
+              <button className={m.kindHead} aria-expanded={isOpen} disabled={!items.length} onClick={() => toggle(k)}>
+                <span className={m.chev}>{isOpen ? '▾' : '▸'}</span>
+                <span className={`${m.kind} ${KIND_CLASS[k]}`}>{k}</span>
+                <b>{items.length}</b>
+                <span className={m.latest}>{items[0] ? `${ago(items[0].time)} ago · ${items[0].name}: ${items[0].title}` : 'none'}</span>
+              </button>
+              {isOpen && (
+                <ul className={m.news}>{items.map(r => (
+                  <li key={`${r.code}-${r.time}-${r.title}`}>
+                    <time dateTime={r.time} title={new Date(r.time).toLocaleString()}>{ago(r.time)}</time>
+                    <button className={`${m.newsNation} ${r.watch ? m.watchName : ''}`} onClick={() => onPick(r.code)}
+                      title={`Open ${r.name}`}>{r.name}</button>
+                    {r.link
+                      ? <a href={r.link} target="_blank" rel="noopener noreferrer">{r.title}</a>
+                      : <span>{r.title}</span>}
+                    {r.source && <small>{r.source}</small>}
+                  </li>
+                ))}</ul>
+              )}
+            </div>
+          );
+        })}
       </div>
-      <p className={m.muted}>Google News headlines naming the nation with crisis terms (war, unrest, disaster, pandemic,
-        financial), checked every 15 minutes. Headlines are matched by keyword, so some are not crises.</p>
+      <p className={m.muted}>Click a category to see its headlines for {label}. Google News headlines naming the nation
+        with crisis terms, checked every 15 minutes; matched by keyword, so some are not crises.</p>
     </section>
   );
 }
@@ -397,7 +418,7 @@ export default function UsMacro() {
       {!shown ? (!err && <p className={m.muted}>Loading {name}…</p>) : (
         <div className={m.body}>
           {tab === 'Factors' && shown.flags && <Flags data={shown.flags} nation={nation} onPick={setNation} />}
-          {tab === 'Factors' && shown.news && <News data={shown.news} nation={nation} name={name} onPick={setNation} />}
+          {tab === 'Factors' && shown.news && <News data={shown.news} nations={nations} onPick={setNation} />}
           {tab === 'Factors' && shown.factors && (
             <section><h3 className={m.h3}>{name} factors</h3><Factors data={shown.factors} /></section>
           )}

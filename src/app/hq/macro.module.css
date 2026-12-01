@@ -112,3 +112,13 @@ button.kind { cursor: pointer; }
 .legend i { width: 10px; height: 3px; border-radius: 2px; }
 .legend b { font-variant-numeric: tabular-nums; }
 .legend small { color: #6b7685; }
+.kindGroup { border-bottom: 1px solid #eef1f4; }
+.kindGroup:last-child { border-bottom: 0; }
+.kindHead { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 10px; border: 0; background: #fff;
+  font: inherit; font-size: 13px; text-align: left; color: #1d2430; cursor: pointer; }
+.kindHead:hover:not(:disabled) { background: #f4f7fa; }
+.kindHead:disabled { cursor: default; opacity: 0.55; }
+.kindHead b { flex: none; min-width: 24px; font-variant-numeric: tabular-nums; }
+.chev { flex: none; width: 12px; color: #6b7685; }
+.latest { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #6b7685; font-size: 12px; }
+.kindGroup .news { background: #fbfcfd; border-top: 1px solid #eef1f4; }
