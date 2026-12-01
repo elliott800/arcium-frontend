@@ -162,3 +162,12 @@ button.kind { cursor: pointer; }
 .customLb { display: inline-flex; align-items: center; gap: 4px; }
 .customLb input { width: 56px; padding: 3px 6px; border: 1px solid #cfd6de; border-radius: 5px; font: inherit; font-size: 12px; }
 .customLb select { padding: 3px 4px; border: 1px solid #cfd6de; border-radius: 5px; background: #fff; font: inherit; font-size: 12px; }
+
+.seasonNote { margin: 4px 0 6px; font-size: 12px; color: #37414f; }
+.monthTable { font-size: 11px; }
+.monthTable th, .monthTable td { padding: 3px 5px; text-align: center; }
+.monthTable td:first-child, .monthTable th:first-child { text-align: left; white-space: nowrap; }
+.monthTable td b { display: block; font-variant-numeric: tabular-nums; }
+.monthTable td small { color: #6b7685; font-variant-numeric: tabular-nums; }
+.upGood { background: #e6f4ea; }
+.upBad { background: #fdecea; }

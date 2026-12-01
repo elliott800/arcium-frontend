@@ -11,7 +11,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import m from './macro.module.css';
 
 type Pt = [number, number];
-interface Line { name: string; expr?: string; units?: string; points?: Pt[]; last?: { t: number; v: number } | null; missing?: string[] }
+interface Line { name: string; expr?: string; units?: string; points?: Pt[]; dash?: boolean; color?: string; last?: { t: number; v: number } | null; missing?: string[] }
 interface FactorRow {
   id: string; factor: string; bias?: string; kind?: string; status?: string; needs?: string | null; lines?: Line[];
   bullish?: string; neutral?: string; bearish?: string;
@@ -33,11 +33,18 @@ interface Headline {
   time: string; code: string; name: string; region: string; watch: boolean; kind: string; title: string; source: string; link: string;
 }
 interface NewsData { hours: number; asof: string | null; rows: Headline[] }
+interface MonthStat { up: number; mean: number; std: number; n: number }
+interface SeasonalItem {
+  symbol: string; name: string; pending?: boolean; years?: number; months?: MonthStat[]; seasonal?: Pt[];
+  upper?: Pt[]; lower?: Pt[]; current?: Pt[]; ytd?: number | null; seasonalYtd?: number | null;
+}
 interface MacroData {
   asof: string | null; years: number | 'max'; error?: string; nation: string; nations: Nation[]; flags: FlagsData | null;
   news: NewsData | null;
   cycle: { phases: { phase: string; etfs: string[]; missing: string[]; points: Pt[]; change13?: number | null; change52?: number | null }[] } | null;
   assets?: { symbol: string; name: string; points: Pt[]; change13: number | null; change52: number | null }[];
+  seasonals?: { group: string; items: SeasonalItem[] }[];
+  sectors?: { symbol: string; name: string; years: number | null; months: MonthStat[] | null }[];
   factors: { rows?: FactorRow[]; score?: { bullish: number; neutral: number; bearish: number; read: number; score: number } } | null;
   dashboard: { sections?: { title: string; charts: Chart[] }[] } | null;
 }
@@ -145,7 +152,7 @@ function LineChart({ lines }: { lines: Line[] }) {
   return (
     <div className={m.chartWrap}>
       {panels.map((idx, pi) => (
-        <Panel key={pi} lines={idx.map(i => ({ l: drawn[i], color: COLORS[i % COLORS.length] }))} t0={t0} t1={t1}
+        <Panel key={pi} lines={idx.map(i => ({ l: drawn[i], color: drawn[i].color ?? COLORS[i % COLORS.length] }))} t0={t0} t1={t1}
           snap={snap} setHover={setHover} near={near} short={panels.length === 1 && drawn.length <= 4}
           height={panels.length > 1 ? 130 : 210} last={pi === panels.length - 1} />
       ))}
@@ -155,7 +162,7 @@ function LineChart({ lines }: { lines: Line[] }) {
             const p = snap !== null ? near(l.points!, snap) : l.points![l.points!.length - 1];
             const stale = staleSince(l.points);
             return (
-              <span key={l.name}><i style={{ background: COLORS[i % COLORS.length] }} />
+              <span key={l.name}><i style={{ background: l.color ?? COLORS[i % COLORS.length] }} />
                 {l.expr ? label(l.expr) : label(l.name)}
                 <b>{withUnits(p[1], l.units)}</b>
                 {stale && <small className={m.stale} title="The source stopped updating">stale since {stale}</small>}</span>
@@ -216,7 +223,8 @@ function Panel({ lines, t0, t1, snap, setHover, near, short: withLabels, height,
           <path fill={`url(#${gid})`} d={`M${x(lines[0].l.points![0][0])},${y(sc.lo)} ${lines[0].l.points!.map(p => `L${x(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}`).join(' ')} L${x(lines[0].l.points![lines[0].l.points!.length - 1][0])},${y(sc.lo)} Z`} />
         )}
         {lines.map(({ l, color }) => (
-          <polyline key={l.name} fill="none" stroke={color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round"
+          <polyline key={l.name} fill="none" stroke={color} strokeWidth={l.dash ? 1.25 : 2} strokeDasharray={l.dash ? '4 3' : undefined}
+            strokeLinejoin="round" strokeLinecap="round"
             points={l.points!.map(p => `${x(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}`).join(' ')} />
         ))}
         {withLabels && lines.length > 1 && ends.map(e => (
@@ -561,7 +569,80 @@ function changeOver(pts: Pt[], ms: number): number | null {
   const then = [...pts].reverse().find(p => p[0] <= last[0] - ms);
   return then ? last[1] / then[1] - 1 : null;
 }
-function Cycle({ data, assets }: { data: NonNullable<MacroData['cycle']>; assets: NonNullable<MacroData['assets']> }) {
+const MONTHS = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
+const pctS = (v: number | null | undefined, d = 1) =>
+  (v === null || v === undefined ? '–' : `${v >= 0 ? '+' : ''}${(v * 100).toFixed(d)}%`);
+// a 12-month table: the share of up years (green 60%+, red 40% or less) and the average return of each month
+function MonthTable({ rows }: { rows: { label: React.ReactNode; months: MonthStat[] | null }[] }) {
+  return (
+    <div className={m.tableWrap}><table className={`${m.table} ${m.monthTable}`}>
+      <thead><tr><th />{MONTHS.map(mo => <th key={mo}>{mo}</th>)}</tr></thead>
+      <tbody>{rows.map((r, i) => (
+        <tr key={i}>
+          <td>{r.label}</td>
+          {MONTHS.map((mo, k) => {
+            const s = r.months?.[k];
+            return (
+              <td key={mo} className={!s ? '' : s.up >= 0.6 ? m.upGood : s.up <= 0.4 ? m.upBad : ''}
+                title={s ? `${mo}: up ${Math.round(s.up * 100)}% of ${s.n} years, average ${pctS(s.mean, 2)}, std ${pctS(s.std, 2).replace('+', '')}` : undefined}>
+                {s ? <><b>{Math.round(s.up * 100)}%</b><small>{pctS(s.mean)}</small></> : '–'}
+              </td>
+            );
+          })}
+        </tr>
+      ))}</tbody>
+    </table></div>
+  );
+}
+
+// the seasonal charts: each instrument's year so far against its seasonal year with a 2-sigma band, and its months
+function Seasonals({ groups, sectors }: { groups: NonNullable<MacroData['seasonals']>; sectors: NonNullable<MacroData['sectors']> }) {
+  const year = new Date().getFullYear();
+  return (
+    <>{groups.map(g => (
+      <section key={g.group}>
+        <h3 className={m.h3}>Seasonals: {g.group} ({year} vs the seasonal year, 100 = start of the year)</h3>
+        <div className={m.chartGrid}>
+          {g.items.map(it => (
+            <figure key={it.symbol} className={m.figure}>
+              <figcaption>{it.name} <small className={m.muted}>{it.symbol}</small></figcaption>
+              {it.pending || !it.seasonal
+                ? <p className={m.muted}>Recording its price history in the Data Hub; the chart fills in once it is in.</p>
+                : <>
+                    <LineChart lines={[
+                      { name: `${year}`, points: it.current ?? [], units: '' },
+                      { name: `Seasonal (${it.years}y)`, points: it.seasonal, units: '' },
+                      { name: '+2σ', points: it.upper ?? [], units: '', dash: true, color: '#9aa5b3' },
+                      { name: '−2σ', points: it.lower ?? [], units: '', dash: true, color: '#9aa5b3' },
+                    ]} />
+                    <p className={m.seasonNote}>{year} so far <b className={(it.ytd ?? 0) >= 0 ? m.greenText : m.redText}>{pctS(it.ytd)}</b>
+                      {' '}· seasonal to date <b>{pctS(it.seasonalYtd)}</b></p>
+                    <MonthTable rows={[{ label: 'Up / avg', months: it.months ?? null }]} />
+                  </>}
+            </figure>
+          ))}
+        </div>
+      </section>
+    ))}
+    <section>
+      <h3 className={m.h3}>Seasonals: sector funds (share of up years and average return, by month)</h3>
+      <MonthTable rows={sectors.map(s => ({
+        label: <><b>{s.symbol}</b> <small className={m.muted}>{s.name}{s.years ? ` · ${s.years}y` : ' · recording'}</small></>,
+        months: s.months,
+      }))} />
+    </section>
+    <p className={m.muted}>Seasonal year: each calendar month&apos;s average return over every completed year of the
+      recorded history, compounded from 100 (the seasonals bot&apos;s method); the dashed band is 2 standard deviations
+      of the monthly returns, accumulated through the year. In the tables each month shows its share of up years
+      (green 60% or more, red 40% or less) and its average return; hover for the count and standard deviation. Futures
+      are the front contract, not adjusted for rolls.</p></>
+  );
+}
+
+function Cycle({ data, assets, seasonals, sectors }: {
+  data: NonNullable<MacroData['cycle']>; assets: NonNullable<MacroData['assets']>;
+  seasonals: NonNullable<MacroData['seasonals']>; sectors: NonNullable<MacroData['sectors']>;
+}) {
   const lines: Line[] = indexed(data.phases.map(p => ({ name: `${p.phase} bench`, points: p.points, units: '' })), 100);
   const rows = data.phases.map((p, i) => ({ ...p, last: lines[i]?.points?.[lines[i].points!.length - 1]?.[1] ?? null,
     m3: p.change13 ?? changeOver(p.points, 13 * WEEK), y1: p.change52 ?? changeOver(p.points, 52 * WEEK) }));
@@ -591,6 +672,7 @@ function Cycle({ data, assets }: { data: NonNullable<MacroData['cycle']>; assets
         over the last 13 weeks.</p>
     </section>
     {assets.length > 0 && <Assets assets={assets} />}
+    {seasonals.length > 0 && <Seasonals groups={seasonals} sectors={sectors} />}
     </>
   );
 }
@@ -744,7 +826,7 @@ export default function UsMacro() {
           {tab === 'Charts' && shown.dashboard && <Charts data={shown.dashboard} />}
           {tab === 'Cycle' && (nation !== 'US'
             ? <p className={m.muted}>Cycle analysis covers the United States for now: pick it above.</p>
-            : shown.cycle ? <Cycle data={shown.cycle} assets={shown.assets ?? []} /> : <p className={m.muted}>The phase benchmarks are not available yet.</p>)}
+            : shown.cycle ? <Cycle data={shown.cycle} assets={shown.assets ?? []} seasonals={shown.seasonals ?? []} sectors={shown.sectors ?? []} /> : <p className={m.muted}>The phase benchmarks are not available yet.</p>)}
         </div>
       )}
       <p className={m.foot}>Sources: FRED, Cboe, Yahoo Finance, BIS, OECD, Eurostat, STOXX, sovereign ratings, GDACS, WHO and

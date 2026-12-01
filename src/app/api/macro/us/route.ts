@@ -21,6 +21,76 @@ const NATION = /^[A-Z]{2,8}$/;
 
 type Pt = [number, number];
 interface MacroBody { asof?: string; items?: Record<string, Record<string, unknown>>; assets?: Record<string, { points?: Pt[] }> }
+// the Cycle tab's seasonals: each instrument's year so far against its seasonal year (charts with a 2-sigma band and a
+// monthly table), and the sector funds' monthly seasonals (tables only)
+const SEASONALS = [
+  ['Airlines', [['AAL', 'American Airlines'], ['DAL', 'Delta Air Lines'], ['UAL', 'United Airlines']]],
+  ['Cruise lines', [['CCL', 'Carnival'], ['RCL', 'Royal Caribbean'], ['NCLH', 'Norwegian Cruise Line']]],
+  ['Energy and metals', [['CL=F', 'Crude oil (WTI)'], ['NG=F', 'Natural gas'], ['RB=F', 'Gasoline (RBOB)'],
+    ['HO=F', 'Heating oil'], ['HG=F', 'Copper']]],
+] as const;
+const SECTORS = [['SPY', 'S&P 500'], ['XLY', 'Consumer discretionary'], ['XLK', 'Technology'], ['XLC', 'Communication'],
+  ['XLF', 'Financials'], ['XLI', 'Industrials'], ['XLB', 'Materials'], ['XLE', 'Energy'], ['XLRE', 'Real estate'],
+  ['XLU', 'Utilities'], ['XLV', 'Health care'], ['XLP', 'Consumer staples']] as const;
+const SEASONAL_SYMBOLS = [...SEASONALS.flatMap(([, xs]) => xs.map(([s]) => s)), ...SECTORS.map(([s]) => s)];
+
+interface MonthStat { up: number; mean: number; std: number; n: number }
+// Monthly stats over every completed year (the seasonals bot's method): the share of up months, the mean and the
+// standard deviation of each calendar month's return
+function monthStats(pts: Pt[]): { stats: MonthStat[]; year: number; ends: Map<string, Pt> } | null {
+  if (pts.length < 300) return null;
+  const year = new Date(pts[pts.length - 1][0]).getUTCFullYear();
+  const ends = new Map<string, Pt>();                // year-month -> that month's last close
+  for (const p of pts) { const d = new Date(p[0]); ends.set(`${d.getUTCFullYear()}-${d.getUTCMonth()}`, p); }
+  const keys = [...ends.keys()];
+  const by: number[][] = Array.from({ length: 12 }, () => []);
+  for (let i = 1; i < keys.length; i++) {
+    const [y, mo] = keys[i].split('-').map(Number);
+    if (y >= year) continue;                         // completed years only
+    by[mo].push(ends.get(keys[i])![1] / ends.get(keys[i - 1])![1] - 1);
+  }
+  if (by.some(r => r.length < 2)) return null;
+  const stats = by.map(r => {
+    const mean = r.reduce((a, b) => a + b, 0) / r.length;
+    const std = Math.sqrt(r.reduce((a, b) => a + (b - mean) ** 2, 0) / (r.length - 1));
+    return { up: r.filter(x => x > 0).length / r.length, mean, std, n: r.length };
+  });
+  return { stats, year, ends };
+}
+
+// The seasonal year compounded from 100 with its 2-sigma band (the monthly variances summed, on log returns), and this
+// year so far from 100 at last year's final close, both on this year's dates
+function seasonalOf(pts: Pt[]) {
+  const ms = monthStats(pts);
+  if (!ms) return null;
+  const { stats, year, ends } = ms;
+  const monthEnd = (mo: number) => Date.UTC(year, mo + 1, 0, 21);
+  const start = Date.UTC(year, 0, 1);
+  const seasonal: Pt[] = [[start, 100]], upper: Pt[] = [[start, 100]], lower: Pt[] = [[start, 100]];
+  let lvl = 100, v = 0;
+  stats.forEach((s, mo) => {
+    lvl *= 1 + s.mean;
+    v += Math.log(1 + s.std) ** 2;
+    const k = Math.exp(2 * Math.sqrt(v));
+    seasonal.push([monthEnd(mo), +lvl.toFixed(3)]);
+    upper.push([monthEnd(mo), +(lvl * k).toFixed(3)]);
+    lower.push([monthEnd(mo), +(lvl / k).toFixed(3)]);
+  });
+  const base = ends.get(`${year - 1}-11`)?.[1];
+  const current: Pt[] = base ? [[start, 100]] : [];
+  if (base) for (const p of pts) if (new Date(p[0]).getUTCFullYear() === year) current.push([p[0], +(p[1] / base * 100).toFixed(3)]);
+  const lastT = pts[pts.length - 1][0];
+  const at = (path: Pt[]) => {                       // the seasonal path's value at the latest close (straight between month ends)
+    for (let i = 1; i < path.length; i++) if (path[i][0] >= lastT) {
+      const [t0, v0] = path[i - 1], [t1, v1] = path[i];
+      return v0 + (v1 - v0) * ((lastT - t0) / (t1 - t0));
+    }
+    return path[path.length - 1][1];
+  };
+  return { years: stats[0].n, months: stats, seasonal, upper, lower, current,
+    ytd: current.length > 1 ? current[current.length - 1][1] / 100 - 1 : null, seasonalYtd: at(seasonal) / 100 - 1 };
+}
+
 // the Cycle tab's cross-asset chart: stocks, high yield, commodities and the dollar
 const ASSETS = [['SPY', 'Stocks SPY'], ['JNK', 'High yield JNK'], ['DBC', 'Commodities DBC'], ['UUP', 'Dollar UUP']] as const;
 interface Slot { at: number; body: MacroBody | null; rebuilding: Promise<MacroBody> | null; lastUsed: number }
@@ -72,7 +142,8 @@ function rebuild(nation: string): Promise<MacroBody> {
       });
       if (!r.ok) throw new Error(`The Data Hub API answered ${r.status}.`);
       const body = await r.json() as MacroBody;
-      const pr = await fetch(`${base}/v1/points?parts=${ASSETS.map(([t]) => `price:${t}`).join(',')}`, {
+      const parts = [...ASSETS.map(([t]) => t), ...SEASONAL_SYMBOLS].map(t => `price:${encodeURIComponent(t)}`).join(',');
+      const pr = await fetch(`${base}/v1/points?parts=${parts}`, {
         headers: { 'X-Midend-Key': process.env.MIDEND_SECRET ?? '' }, cache: 'no-store',
       }).catch(() => null);
       body.assets = pr?.ok ? ((await pr.json()) as { points?: MacroBody['assets'] }).points ?? {} : s.body?.assets ?? {};
@@ -148,6 +219,13 @@ export async function GET(req: NextRequest) {
       factors: clip((nation === 'US' ? items.factors : country?.factors) ?? null, from),
       dashboard: clip((nation === 'US' ? items.dashboard : country?.charts) ?? null, from),
       flags, news: items.news ?? null, cycle: cycleOf(items['sector-rotation'], from),
+      seasonals: SEASONALS.map(([group, xs]) => ({
+        group, items: xs.map(([t, name]) => ({ symbol: t, name, ...(seasonalOf(body.assets?.[`price:${t}`]?.points ?? []) ?? { pending: true }) })),
+      })),
+      sectors: SECTORS.map(([t, name]) => {
+        const ms = monthStats(body.assets?.[`price:${t}`]?.points ?? []);
+        return { symbol: t, name, years: ms?.stats[0].n ?? null, months: ms?.stats ?? null };
+      }),
       assets: ASSETS.map(([t, name]) => {
         const pts = body.assets?.[`price:${t}`]?.points ?? [];
         return { symbol: t, name, points: from === null ? pts : clipPoints(pts, from),
