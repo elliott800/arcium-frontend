@@ -394,7 +394,7 @@ export default function UsMacro() {
     <div className={m.root}>
       <div className={m.head}>
         <h2>{nation === 'US' ? 'US' : name} Macro</h2>
-        <label className={m.pick}>
+        {tab === 'Charts' && <label className={m.pick}>
           <span>Nation</span>
           <select value={nation} onChange={e => setNation(e.target.value)} aria-label="Nation">
             {regions.map(rg => (
@@ -405,7 +405,7 @@ export default function UsMacro() {
               </optgroup>
             ))}
           </select>
-        </label>
+        </label>}
         <div className={m.tabs} role="tablist">
           {TABS.map(t => <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>{t}</button>)}
         </div>
