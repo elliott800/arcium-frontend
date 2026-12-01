@@ -36,14 +36,15 @@ interface NewsData { hours: number; asof: string | null; rows: Headline[] }
 interface MacroData {
   asof: string | null; years: number | 'max'; error?: string; nation: string; nations: Nation[]; flags: FlagsData | null;
   news: NewsData | null;
-  cycle: { denominator: string; phases: { phase: string; etfs: string[]; missing: string[]; points: Pt[] }[] } | null;
+  cycle: { phases: { phase: string; etfs: string[]; missing: string[]; points: Pt[] }[] } | null;
   factors: { rows?: FactorRow[]; score?: { bullish: number; neutral: number; bearish: number; read: number; score: number } } | null;
   dashboard: { sections?: { title: string; charts: Chart[] }[] } | null;
 }
 
 const TABS = ['Charts', 'Factors', 'Cycle'] as const;
 const LOOKBACKS = [['1', '1y'], ['5', '5y'], ['10', '10y'], ['20', '20y'], ['max', 'Max']] as const;
-const COLORS = ['#0b8fd0', '#e67e22', '#27ae60', '#8e44ad'];
+// the validated categorical order (dataviz reference palette, light): blue, orange, aqua, yellow, magenta, green, violet, red
+const COLORS = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'];
 const REFRESH_MS = 5 * 60_000;
 
 const fmt = (v: number | undefined | null, d = 2) =>
@@ -66,83 +67,180 @@ function staleSince(pts: Pt[] | undefined): string | null {
   return Date.now() - last > limit ? new Date(last).toLocaleDateString(undefined, { year: 'numeric', month: 'short' }) : null;
 }
 
-type Scale = { lo: number; hi: number };
-function scaleOf(pts: Pt[]): Scale {
-  let lo = Math.min(...pts.map(p => p[1])), hi = Math.max(...pts.map(p => p[1]));
-  if (lo === hi) { lo -= 1; hi += 1; }
-  const pad = (hi - lo) * 0.06;
-  return { lo: lo - pad, hi: hi + pad };
+// ── the line chart ──────────────────────────────────────────────────────────────────────────────────────────────────
+// One y-axis always: lines on scales that barely overlap (an index and its volatility) are drawn as stacked panels
+// sharing the time axis, never on two y-scales. 2px lines in the validated categorical order (COLORS), nice-number
+// grid, year / month ticks, a crosshair that snaps to the nearest date with a tooltip of every series, end labels for
+// up to four lines, and a soft fill under a lone series.
+
+type Scale = { lo: number; hi: number; ticks: number[] };
+function niceStep(span: number, n: number): number {
+  const raw = span / n, p = 10 ** Math.floor(Math.log10(raw)), f = raw / p;
+  return (f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10) * p;
 }
-// two lines whose ranges barely overlap (SPY and VIX) get an axis each: the second line on the right
-function dualAxis(a: Scale, b: Scale): boolean {
-  const inter = Math.min(a.hi, b.hi) - Math.max(a.lo, b.lo);
-  return inter / Math.min(a.hi - a.lo, b.hi - b.lo) < 0.3;
+function scaleOf(vals: number[]): Scale {
+  let lo = Math.min(...vals), hi = Math.max(...vals);
+  if (lo === hi) { lo -= Math.abs(lo) * 0.05 || 1; hi += Math.abs(hi) * 0.05 || 1; }
+  const step = niceStep(hi - lo, 4);
+  const a = Math.floor(lo / step) * step, b = Math.ceil(hi / step) * step;
+  const ticks: number[] = [];
+  for (let v = a; v <= b + step / 2; v += step) ticks.push(+v.toPrecision(12));
+  return { lo: a, hi: b, ticks };
 }
+// lines whose ranges barely overlap belong on separate panels
+function apart(a: number[], b: number[]): boolean {
+  const [alo, ahi, blo, bhi] = [Math.min(...a), Math.max(...a), Math.min(...b), Math.max(...b)];
+  const inter = Math.min(ahi, bhi) - Math.max(alo, blo);
+  return inter / Math.max(1e-9, Math.min(ahi - alo, bhi - blo)) < 0.3;
+}
+function timeTicks(t0: number, t1: number): { t: number; label: string }[] {
+  const years = (t1 - t0) / (365.25 * DAY_MS);
+  const out: { t: number; label: string }[] = [];
+  if (years >= 2) {
+    const every = years > 30 ? 10 : years > 14 ? 5 : years > 6 ? 2 : 1;
+    for (let y = Math.ceil(new Date(t0).getUTCFullYear() / every) * every; ; y += every) {
+      const t = Date.UTC(y, 0, 1);
+      if (t > t1) break;
+      if (t >= t0) out.push({ t, label: String(y) });
+    }
+  } else {
+    const every = years > 1 ? 3 : years > 0.4 ? 2 : 1;
+    const d = new Date(t0);
+    for (let k = 0; ; k++) {
+      const t = Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1 + k * every, 1);
+      if (t > t1) break;
+      const dt = new Date(t);
+      out.push({ t, label: dt.getUTCMonth() === 0 ? String(dt.getUTCFullYear()) : dt.toLocaleDateString(undefined, { month: 'short', timeZone: 'UTC' }) });
+    }
+  }
+  return out;
+}
+const tickFmt = (v: number, s: Scale) => {
+  const step = s.ticks.length > 1 ? s.ticks[1] - s.ticks[0] : 1;
+  const d = step >= 1 ? 0 : Math.min(4, Math.ceil(-Math.log10(step)));
+  return Math.abs(v) >= 10_000 ? `${fmt(v / 1000, 0)}k` : fmt(v, d);
+};
+const short = (l: Line) => {
+  const n = label(l.name);
+  return n.length > 18 ? `${n.slice(0, 17)}…` : n;
+};
 
 function LineChart({ lines }: { lines: Line[] }) {
-  const ref = useRef<SVGSVGElement>(null);
-  const [hover, setHover] = useState<number | null>(null);    // a time
   const drawn = useMemo(() => lines.filter(l => (l.points?.length ?? 0) > 1), [lines]);
-  const box = useMemo(() => {
-    const all = drawn.flatMap(l => l.points!);
-    if (!all.length) return null;
-    const t0 = Math.min(...all.map(p => p[0])), t1 = Math.max(...all.map(p => p[0]));
-    const scales = drawn.map(l => scaleOf(l.points!));
-    const dual = drawn.length === 2 && dualAxis(scales[0], scales[1]);
-    const left = dual ? scales[0] : scaleOf(all);
-    return { t0, t1: t1 === t0 ? t0 + 1 : t1, left, right: dual ? scales[1] : null };
+  const panels = useMemo(() => {
+    if (drawn.length === 2 && apart(drawn[0].points!.map(p => p[1]), drawn[1].points!.map(p => p[1]))) {
+      return [[0], [1]];
+    }
+    return [drawn.map((_, i) => i)];
   }, [drawn]);
-  if (!box) return <p className={m.muted}>No data in this window.</p>;
-  const W = 600, H = 200, L = 58, R = box.right ? 58 : 8, T = 10, B = 24;
-  const x = (t: number) => L + ((t - box.t0) / (box.t1 - box.t0)) * (W - L - R);
-  const yOf = (sc: Scale) => (v: number) => T + (1 - (v - sc.lo) / (sc.hi - sc.lo)) * (H - T - B);
-  const yLeft = yOf(box.left);
-  const yFor = (i: number) => (box.right && i === 1 ? yOf(box.right) : yLeft);
-  const tickVals = (sc: Scale) => [sc.lo, (sc.lo + sc.hi) / 2, sc.hi];
-  const dec = (sc: Scale) => (Math.abs(sc.hi - sc.lo) < 10 ? 2 : 0);
+  const [hover, setHover] = useState<number | null>(null);    // a time
+  if (!drawn.length) return <p className={m.muted}>No data in this window.</p>;
+  const all = drawn.flatMap(l => l.points!);
+  const t0 = Math.min(...all.map(p => p[0])), t1raw = Math.max(...all.map(p => p[0]));
+  const t1 = t1raw === t0 ? t0 + 1 : t1raw;
   const near = (pts: Pt[], t: number) => pts.reduce((a, p) => (Math.abs(p[0] - t) < Math.abs(a[0] - t) ? p : a), pts[0]);
-  const move = (e: React.MouseEvent) => {
+  // the crosshair snaps to the nearest date of the first line
+  const snap = hover === null ? null : near(drawn[0].points!, hover)[0];
+  return (
+    <div className={m.chartWrap}>
+      {panels.map((idx, pi) => (
+        <Panel key={pi} lines={idx.map(i => ({ l: drawn[i], color: COLORS[i % COLORS.length] }))} t0={t0} t1={t1}
+          snap={snap} setHover={setHover} near={near} short={panels.length === 1 && drawn.length <= 4}
+          height={panels.length > 1 ? 130 : 210} last={pi === panels.length - 1} />
+      ))}
+      {drawn.length > 1 && (
+        <div className={m.legend}>
+          {drawn.map((l, i) => {
+            const p = snap !== null ? near(l.points!, snap) : l.points![l.points!.length - 1];
+            const stale = staleSince(l.points);
+            return (
+              <span key={l.name}><i style={{ background: COLORS[i % COLORS.length] }} />
+                {l.expr ? label(l.expr) : label(l.name)}
+                <b>{withUnits(p[1], l.units)}</b>
+                {stale && <small className={m.stale} title="The source stopped updating">stale since {stale}</small>}</span>
+            );
+          })}
+        </div>
+      )}
+      {drawn.length === 1 && staleSince(drawn[0].points) && (
+        <small className={m.stale} title="The source stopped updating">stale since {staleSince(drawn[0].points)}</small>
+      )}
+    </div>
+  );
+}
+
+function Panel({ lines, t0, t1, snap, setHover, near, short: withLabels, height, last }: {
+  lines: { l: Line; color: string }[]; t0: number; t1: number; snap: number | null;
+  setHover: (t: number | null) => void; near: (pts: Pt[], t: number) => Pt; short: boolean; height: number; last: boolean;
+}) {
+  const ref = useRef<SVGSVGElement>(null);
+  const W = 640, H = height, L = 52, R = withLabels && lines.length > 1 ? 118 : 14, T = 10, B = last ? 24 : 8;
+  const sc = scaleOf(lines.flatMap(({ l }) => l.points!.map(p => p[1])));
+  const x = (t: number) => L + ((t - t0) / (t1 - t0)) * (W - L - R);
+  const y = (v: number) => T + (1 - (v - sc.lo) / (sc.hi - sc.lo)) * (H - T - B);
+  const move = (e: React.PointerEvent) => {
     const r = ref.current?.getBoundingClientRect();
     if (!r) return;
     const px = ((e.clientX - r.left) / r.width) * W;
-    setHover(box.t0 + Math.min(1, Math.max(0, (px - L) / (W - L - R))) * (box.t1 - box.t0));
+    setHover(t0 + Math.min(1, Math.max(0, (px - L) / (W - L - R))) * (t1 - t0));
   };
+  // end labels, pushed apart so they never overlap
+  const ends = lines.map(({ l, color }) => ({ color, text: short(l), y: y(l.points![l.points!.length - 1][1]) }))
+    .sort((a, b) => a.y - b.y);
+  for (let i = 1; i < ends.length; i++) ends[i].y = Math.max(ends[i].y, ends[i - 1].y + 13);
+  const single = lines.length === 1;
+  const gid = `g${Math.round(t0 / 1000)}${lines[0].l.name.length}${height}`;
+  const tip = snap !== null ? lines.map(({ l, color }) => ({ color, name: l.expr ? label(l.expr) : label(l.name), p: near(l.points!, snap), units: l.units })) : null;
+  const tipLeft = snap !== null ? (x(snap) / W) * 100 : 0;
   return (
-    <div className={m.chartWrap}>
-      <svg ref={ref} className={m.chart} viewBox={`0 0 ${W} ${H}`} onMouseMove={move} onMouseLeave={() => setHover(null)}
-        role="img" aria-label={drawn.map(l => l.name).join(', ')}>
-        {tickVals(box.left).map((v, i) => (
-          <g key={i}><line x1={L} x2={W - R} y1={yLeft(v)} y2={yLeft(v)} className={m.grid} />
-            <text x={L - 6} y={yLeft(v) + 5} textAnchor="end" className={m.axis}
-              style={box.right ? { fill: COLORS[0] } : undefined}>{fmt(v, dec(box.left))}</text></g>
+    <div className={m.panel}>
+      <svg ref={ref} className={m.chart} viewBox={`0 0 ${W} ${H}`} onPointerMove={move} onPointerLeave={() => setHover(null)}
+        role="img" aria-label={lines.map(({ l }) => label(l.name)).join(', ')}>
+        {single && (
+          <defs><linearGradient id={gid} x1="0" x2="0" y1="0" y2="1">
+            <stop offset="0%" stopColor={lines[0].color} stopOpacity={0.16} />
+            <stop offset="100%" stopColor={lines[0].color} stopOpacity={0} />
+          </linearGradient></defs>
+        )}
+        {sc.ticks.map(v => (
+          <g key={v}>
+            <line x1={L} x2={W - R} y1={y(v)} y2={y(v)} className={v === 0 && sc.lo < 0 ? m.zero : m.grid} />
+            <text x={L - 8} y={y(v) + 4} textAnchor="end" className={m.axis}>{tickFmt(v, sc)}</text>
+          </g>
         ))}
-        {box.right && tickVals(box.right).map((v, i) => (
-          <text key={`r${i}`} x={W - R + 6} y={yOf(box.right!)(v) + 5} className={m.axis} style={{ fill: COLORS[1] }}>
-            {fmt(v, dec(box.right!))}</text>
+        {last && timeTicks(t0, t1).map(k => (
+          <text key={k.t} x={x(k.t)} y={H - 6} textAnchor="middle" className={m.axis}>{k.label}</text>
         ))}
-        {box.left.lo < 0 && box.left.hi > 0 && <line x1={L} x2={W - R} y1={yLeft(0)} y2={yLeft(0)} className={m.zero} />}
-        <text x={L} y={H - 4} className={m.axis}>{new Date(box.t0).getFullYear()}</text>
-        <text x={W - R} y={H - 4} textAnchor="end" className={m.axis}>{new Date(box.t1).getFullYear()}</text>
-        {drawn.map((l, i) => {
-          const y = yFor(i);
-          return <polyline key={l.name} fill="none" stroke={COLORS[i % COLORS.length]} strokeWidth={1.5}
-            points={l.points!.map(p => `${x(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}`).join(' ')} />;
-        })}
-        {hover !== null && <line x1={x(hover)} x2={x(hover)} y1={T} y2={H - B} className={m.cursor} />}
+        {single && (
+          <path fill={`url(#${gid})`} d={`M${x(lines[0].l.points![0][0])},${y(sc.lo)} ${lines[0].l.points!.map(p => `L${x(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}`).join(' ')} L${x(lines[0].l.points![lines[0].l.points!.length - 1][0])},${y(sc.lo)} Z`} />
+        )}
+        {lines.map(({ l, color }) => (
+          <polyline key={l.name} fill="none" stroke={color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round"
+            points={l.points!.map(p => `${x(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}`).join(' ')} />
+        ))}
+        {withLabels && lines.length > 1 && ends.map(e => (
+          <g key={e.text}>
+            <circle cx={W - R + 6} cy={e.y} r={3.5} fill={e.color} />
+            <text x={W - R + 13} y={e.y + 4} className={m.endLabel}>{e.text}</text>
+          </g>
+        ))}
+        {snap !== null && (
+          <g>
+            <line x1={x(snap)} x2={x(snap)} y1={T} y2={H - B} className={m.cursor} />
+            {tip!.map(s => (
+              <circle key={s.name} cx={x(s.p[0])} cy={y(s.p[1])} r={4.5} fill={s.color} className={m.dot} />
+            ))}
+          </g>
+        )}
       </svg>
-      <div className={m.legend}>
-        {drawn.map((l, i) => {
-          const p = hover !== null ? near(l.points!, hover) : l.points![l.points!.length - 1];
-          return (
-            <span key={l.name}><i style={{ background: COLORS[i % COLORS.length] }} />
-              {drawn.length > 1 && l.expr ? label(l.expr) : label(l.name)}
-              {box.right && <small>({i === 0 ? 'left' : 'right'})</small>}
-              <b>{withUnits(p[1], l.units)}</b>
-              <small>{day(p[0])}</small>
-              {staleSince(l.points) && <small className={m.stale} title="The source stopped updating">stale since {staleSince(l.points)}</small>}</span>
-          );
-        })}
-      </div>
+      {tip && (
+        <div className={m.tip} style={tipLeft > 60 ? { right: `${100 - tipLeft + 2}%` } : { left: `${tipLeft + 2}%` }}>
+          <div className={m.tipDate}>{day(tip[0].p[0])}</div>
+          {tip.map(s => (
+            <div key={s.name} className={m.tipRow}><i style={{ background: s.color }} /><b>{withUnits(s.p[1], s.units)}</b><span>{s.name}</span></div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -441,8 +539,8 @@ function indexed(lines: Line[], base: number): Line[] {
   });
 }
 
-// the Cycle tab: the four business-cycle phase benchmarks (each a volatility-weighted index of its sector funds) as
-// ratios to gold on one chart, and which phase leads: the strongest move against gold over the last 13 weeks
+// the Cycle tab: the four business-cycle phase benchmarks (each a volatility-weighted index of its sector funds),
+// rebased to 100 at the window's start on one chart, and which phase leads: the strongest move over the last 13 weeks
 const WEEK = 7 * 86_400_000;
 function changeOver(pts: Pt[], ms: number): number | null {
   if (pts.length < 2) return null;
@@ -451,32 +549,32 @@ function changeOver(pts: Pt[], ms: number): number | null {
   return then ? last[1] / then[1] - 1 : null;
 }
 function Cycle({ data }: { data: NonNullable<MacroData['cycle']> }) {
-  const lines: Line[] = data.phases.map(p => ({ name: `${p.phase} bench (${p.etfs.join(', ')}) / gold`, points: p.points, units: '×' }));
-  const rows = data.phases.map(p => ({ ...p, last: p.points[p.points.length - 1]?.[1] ?? null,
+  const lines: Line[] = indexed(data.phases.map(p => ({ name: `${p.phase} bench`, points: p.points, units: '' })), 100);
+  const rows = data.phases.map((p, i) => ({ ...p, last: lines[i]?.points?.[lines[i].points!.length - 1]?.[1] ?? null,
     m3: changeOver(p.points, 13 * WEEK), y1: changeOver(p.points, 52 * WEEK) }));
   const leader = rows.filter(r => r.m3 !== null).sort((a, b) => b.m3! - a.m3!)[0];
   const pct = (v: number | null) => (v === null ? '–' : `${v >= 0 ? '+' : ''}${(v * 100).toFixed(1)}%`);
   return (
     <section>
-      <h3 className={m.h3}>Business cycle phase benchmarks vs gold</h3>
+      <h3 className={m.h3}>Business cycle phase benchmarks, indexed (100 = start of the window)</h3>
       <LineChart lines={lines} />
       <div className={m.tableWrap}><table className={m.table}>
-        <thead><tr><th>Phase bench</th><th>Sector funds</th><th>vs gold</th><th>13 weeks</th><th>52 weeks</th></tr></thead>
+        <thead><tr><th>Phase bench</th><th>Sector funds</th><th>Indexed</th><th>13 weeks</th><th>52 weeks</th></tr></thead>
         <tbody>{rows.map(r => (
           <tr key={r.phase}>
             <td><b>{r.phase}</b>{leader?.phase === r.phase && <span className={m.leader}> leading</span>}</td>
             <td>{r.etfs.join(', ')}{r.missing.length ? <small className={m.redText}> missing {r.missing.join(', ')}</small> : null}</td>
-            <td>{r.last === null ? '–' : `${fmt(r.last, 3)}×`}</td>
+            <td>{r.last === null ? '–' : fmt(r.last, 1)}</td>
             <td className={r.m3 === null ? '' : r.m3 >= 0 ? m.greenText : m.redText}>{pct(r.m3)}</td>
             <td className={r.y1 === null ? '' : r.y1 >= 0 ? m.greenText : m.redText}>{pct(r.y1)}</td>
           </tr>
         ))}</tbody>
       </table></div>
       <p className={m.muted}>Each phase bench is a volatility-weighted index of its sector funds (daily returns weighted by
-        inverse volatility over the trailing year, reweighted monthly), divided by gold (GLD), weekly. Phase 1 early
+        inverse volatility over the trailing year, reweighted monthly), weekly, rebased to 100 at the start of the window. Phase 1 early
         cycle (consumer discretionary, tech), Phase 2 mid cycle (industrials, materials), Phase 3 late cycle (copper
         miners, commodities, energy), Phase 4 recession (utilities, health care, staples). Leading: the strongest move
-        against gold over the last 13 weeks.</p>
+        over the last 13 weeks.</p>
     </section>
   );
 }

@@ -1,7 +1,7 @@
 // The macro dashboard's data for the /hq "Macro" app: one nation's charts and factor table, and the global crisis flags
 // grid (every nation's flags, the Macro_Workbook Flags sheet) and the crisis news feed (every nation's crisis headlines
 // of the last 48 hours) and the business-cycle phase benchmarks (sector-rotation: each phase's volatility-weighted
-// index of its sector funds against gold), from the Data Hub API's macro analytics
+// index of its sector funds, weekly), from the Data Hub API's macro analytics
 // (GET /v1/macro/data at DATAHUB_API_URL, as the site with MIDEND_SECRET).
 // ?nation=US (default) uses the owner's US dashboard and factors; any other code the generated view for that economy.
 // Any signed-in user, demo users included. Data only (names, units, levels, points): none of the owner's writing.
@@ -29,17 +29,16 @@ const idsFor = (nation: string) =>
   (nation === 'US' ? 'factors,dashboard,flags,news,sector-rotation' : `country.${nation},flags,news,sector-rotation`);
 const PHASE = /^Phase [1-4]$/;
 
-interface PhaseData { phases?: { phase: string; etfs: string[]; missing: string[] }[]; lines?: Record<string, Record<string, Pt[]>> }
-// Phase 1 to 4, each against gold (GLD): the Cycle tab's one chart
+interface PhaseData { phases?: { phase: string; etfs: string[]; missing: string[] }[]; index_lines?: Record<string, Pt[]> }
+// Phase 1 to 4, each its volatility-weighted index (the Cycle tab rebases them to 100 at the window's start)
 function cycleOf(item: unknown, from: number | null) {
   const d = (item as { data?: PhaseData } | undefined)?.data;
   if (!d?.phases) return null;
-  const gold = d.lines?.GLD ?? {};
+  const idx = d.index_lines ?? {};
   return {
-    denominator: 'GLD',
     phases: d.phases.filter(p => PHASE.test(p.phase)).map(p => ({
       phase: p.phase, etfs: p.etfs, missing: p.missing,
-      points: from === null ? (gold[p.phase] ?? []) : clipPoints(gold[p.phase] ?? [], from),
+      points: from === null ? (idx[p.phase] ?? []) : clipPoints(idx[p.phase] ?? [], from),
     })),
   };
 }
