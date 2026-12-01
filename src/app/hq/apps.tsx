@@ -109,6 +109,7 @@ const SERVICES: AppDef[] = [
     ['serviceshub', 'Services Hub', 'Arcium services and the trader tools.'],
     ['arcade', 'Arcade', 'Games and challenges.'],
     ['sites', 'Arcium Sites', 'The client portal for Arcium Sites.'],
+    ['tradedesk', 'Trade Desk', 'Place and manage trades across your brokers.'],
   ] as const).map(([id, title, what]) => ({ id, title, summary: what, Body: placeholder(title, what) })),
   { id: 'account', title: 'Account', summary: 'Your account, sign-in and passkeys.', Body: Account, size: { w: 520, h: 420 } },
 ];

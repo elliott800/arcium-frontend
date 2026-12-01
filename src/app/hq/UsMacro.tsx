@@ -183,7 +183,7 @@ function Flags({ data, nation, onPick, news, onFocus }: {
             <th colSpan={3}>Summary</th>
             {groups.map(g => <th key={g.name} colSpan={g.span} className={m.groupStart}>{g.name}</th>)}
             <th colSpan={notes.length} className={m.groupStart}>Sovereign rating</th>
-            <th colSpan={FLAG_COLS.length} className={m.groupStart}>Crisis news (⚑ headlines, 48h)</th>
+            <th colSpan={FLAG_COLS.length} className={m.groupStart}>Crisis news (⚑ articles 48h · last 24h)</th>
           </tr>
           <tr>
             <th className={m.sticky}>Economy</th>
@@ -223,14 +223,17 @@ function Flags({ data, nation, onPick, news, onFocus }: {
                     title={r.notes[n.key] || undefined}>{r.notes[n.key] || ''}</td>
                 ))}
                 {FLAG_COLS.map((f, i) => {
-                  const hits = news.filter(h => h.code === r.code && h.kind === f.key).length;
+                  const mine = news.filter(h => h.code === r.code && h.kind === f.key);
+                  const hits = mine.length;
+                  const today = mine.filter(h => Date.now() - Date.parse(h.time) <= 86_400_000).length;
                   const flagged = r.note_signals[f.note] === -1;
-                  const text = [r.notes[f.note], `${hits} ${f.key} headline${hits === 1 ? '' : 's'} in 48h`].filter(Boolean).join(' · ');
+                  const text = [r.notes[f.note], `${hits} ${f.key} article${hits === 1 ? '' : 's'} in 48h, ${today} in the last 24h`]
+                    .filter(Boolean).join(' · ');
                   return (
                     <td key={f.key} className={`${m.flagCol} ${i === 0 ? m.groupStart : ''}`} title={text}>
                       {(hits > 0 || flagged) && (
                         <button className={flagged ? m.flagLink : m.flagQuiet}
-                          onClick={e => { e.stopPropagation(); onFocus(r.code, [f.key]); }}>⚑ {hits}</button>
+                          onClick={e => { e.stopPropagation(); onFocus(r.code, [f.key]); }}>⚑ {hits}<small className={m.flag24}> · {today}</small></button>
                       )}
                     </td>
                   );
