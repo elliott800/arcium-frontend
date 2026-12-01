@@ -148,7 +148,17 @@ const pctTitle = (q: number | null | undefined) => (q === null || q === undefine
   : `${Math.round(q * 100)}th percentile of its own history`);
 const WATCH_CHECKS = new Set(['yield_curve']);     // the only check a monitor-only nation keeps
 
-function Flags({ data, nation, onPick }: { data: FlagsData; nation: string; onPick: (code: string) => void }) {
+// a crisis note column's news categories: its flag opens the nation's headlines of these kinds in the news viewer
+const NOTE_KINDS: Record<string, readonly string[]> = {
+  quake: ['disaster'], outbreak: ['pandemic'], conflict: ['war'], rating: ['financial'],
+  news: ['war', 'unrest', 'disaster', 'pandemic', 'financial'],
+};
+interface NewsFocus { code: string; kinds: readonly string[]; at: number }
+
+function Flags({ data, nation, onPick, news, onFocus }: {
+  data: FlagsData; nation: string; onPick: (code: string) => void; news: Headline[];
+  onFocus: (code: string, kinds: readonly string[]) => void;
+}) {
   const cols = data.checks.length + 3 + data.notes.length;
   // the checks' groups as runs of neighbouring columns (Growth, Jobs, Prices …); each run starts with a divider
   const groups: { name: string; span: number }[] = [];
@@ -200,7 +210,16 @@ function Flags({ data, nation, onPick }: { data: FlagsData; nation: string; onPi
                 ))}
                 {data.notes.map((n, i) => (
                   <td key={n.key} className={`${m.note} ${i === 0 ? m.groupStart : ''} ${r.note_signals[n.key] === -1 ? m.redText : r.note_signals[n.key] === 1 ? m.greenText : ''}`}
-                    title={r.notes[n.key] || undefined}>{r.notes[n.key] || ''}</td>
+                    title={r.notes[n.key] || undefined}>
+                    {(() => {
+                      const kinds = NOTE_KINDS[n.key];
+                      const hits = kinds ? news.filter(h => h.code === r.code && kinds.includes(h.kind)).length : 0;
+                      return hits > 0 && (
+                        <button className={m.flagLink} title={`Open ${r.name}'s ${kinds.length > 1 ? 'crisis' : kinds[0]} headlines (${hits})`}
+                          onClick={e => { e.stopPropagation(); onFocus(r.code, kinds); }}>⚑ {hits}</button>
+                      );
+                    })()}
+                    {r.notes[n.key] || ''}</td>
                 ))}
               </tr>
             )),
@@ -212,7 +231,7 @@ function Flags({ data, nation, onPick }: { data: FlagsData; nation: string; onPi
         percentile). An inverted yield curve and the Sahm rule (0.50+) flag bearish on their own. Capacity and
         put/call use classic bands instead: capacity 75–90% bullish, above 90% or below 75% bearish; put/call above 1.20
         bullish, below 0.66 bearish. Click a nation to open
-        its charts and factors. Status: Crisis
+        its charts and factors; click a ⚑ in a crisis note to read that nation’s headlines of that kind. Status: Crisis
         warning when bearish flags are over 75% of the flags or any crisis note flags; otherwise Bullish, Neutral or Watch on
         (bullish − bearish) ÷ flags against ±20%. GDP and the GDP estimate count double. n/a: no current figure.
         Greyed nations are monitor only (too little published data for the checks): their yield curve, sovereign rating
@@ -233,9 +252,21 @@ const ago = (iso: string) => {
 
 // the crisis news feed, one column: a nation selector (all nations, the monitor-only ones, or one nation), then a
 // clickable row per nation (count, kinds, latest) that opens its categories, each of which opens its headlines
-function News({ data, nations, onPick }: { data: NewsData; nations: Nation[]; onPick: (code: string) => void }) {
+function News({ data, nations, onPick, focus }: {
+  data: NewsData; nations: Nation[]; onPick: (code: string) => void; focus: NewsFocus | null;
+}) {
   const [scope, setScope] = useState('all');           // 'all', 'watch' or a nation code
   const [open, setOpen] = useState<Set<string>>(new Set());
+  const [seen, setSeen] = useState<NewsFocus | null>(null);
+  const box = useRef<HTMLElement>(null);
+  if (focus !== seen) {                                // a flag in the grid: that nation, its categories open
+    setSeen(focus);
+    if (focus) {
+      setScope(focus.code);
+      setOpen(new Set([focus.code, ...focus.kinds.map(k => `${focus.code}:${k}`)]));
+    }
+  }
+  useEffect(() => { if (focus) box.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, [focus]);
   const regions = [...new Set(nations.map(n => n.region))];
   const count = (code: string) => data.rows.filter(r => r.code === code).length;
   const rows = data.rows.filter(r => (scope === 'all' ? true : scope === 'watch' ? r.watch : r.code === scope));
@@ -249,7 +280,7 @@ function News({ data, nations, onPick }: { data: NewsData; nations: Nation[]; on
   const isOpen = (k: string) => open.has(k);
   const toggle = (k: string) => setOpen(s => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; });
   return (
-    <section>
+    <section ref={box}>
       <h3 className={m.h3}>Crisis news</h3>
       <div className={m.newsBar}>
         <label className={m.pick}>
@@ -402,6 +433,7 @@ export default function UsMacro() {
   const [tab, setTab] = useState<(typeof TABS)[number]>('Charts');
   const [years, setYears] = useState<string>('10');
   const [nation, setNation] = useState('US');
+  const [focus, setFocus] = useState<NewsFocus | null>(null);
   const [nations, setNations] = useState<Nation[]>([{ code: 'US', name: 'United States', region: 'North America' }]);
   const [data, setData] = useState<MacroData | null>(null);
   const [err, setErr] = useState('');
@@ -452,11 +484,12 @@ export default function UsMacro() {
       {err && <p className={m.err}>Couldn’t load the macro data: {err}</p>}
       {!shown ? (!err && <p className={m.muted}>Loading {name}…</p>) : (
         <div className={m.body}>
-          {tab === 'Factors' && shown.flags && <Flags data={shown.flags} nation={nation} onPick={setNation} />}
+          {tab === 'Factors' && shown.flags && <Flags data={shown.flags} nation={nation} onPick={setNation}
+            news={shown.news?.rows ?? []} onFocus={(code, kinds) => setFocus({ code, kinds, at: Date.now() })} />}
           {tab === 'Factors' && shown.factors && (
             <section><h3 className={m.h3}>{name} factors</h3><Factors data={shown.factors} /></section>
           )}
-          {tab === 'Factors' && shown.news && <News data={shown.news} nations={nations} onPick={setNation} />}
+          {tab === 'Factors' && shown.news && <News data={shown.news} nations={nations} onPick={setNation} focus={focus} />}
           {tab === 'Charts' && shown.dashboard && <Charts data={shown.dashboard} />}
         </div>
       )}

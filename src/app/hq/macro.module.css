@@ -130,3 +130,6 @@ button.kind { cursor: pointer; }
   color: #0b8fd0; cursor: pointer; }
 .openNation:hover { text-decoration: underline; }
 .newsEmpty { margin: 0; padding: 8px 10px; }
+.flagLink { margin-right: 6px; padding: 0 6px; border: 1px solid #f3c2bd; border-radius: 9px; background: #fdecea;
+  color: #a12b1f; font: inherit; font-size: 11px; line-height: 16px; cursor: pointer; }
+.flagLink:hover { background: #f9d6d2; }
