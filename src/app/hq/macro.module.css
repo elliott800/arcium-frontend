@@ -130,6 +130,10 @@ button.kind { cursor: pointer; }
   color: #0b8fd0; cursor: pointer; }
 .openNation:hover { text-decoration: underline; }
 .newsEmpty { margin: 0; padding: 8px 10px; }
-.flagLink { margin-right: 6px; padding: 0 6px; border: 1px solid #f3c2bd; border-radius: 9px; background: #fdecea;
+.flagLink { padding: 0 6px; border: 1px solid #f3c2bd; border-radius: 9px; background: #fdecea;
   color: #a12b1f; font: inherit; font-size: 11px; line-height: 16px; cursor: pointer; }
 .flagLink:hover { background: #f9d6d2; }
+.flagCol { width: 58px; min-width: 58px; max-width: 58px; text-align: center; }
+.flagQuiet { padding: 0 6px; border: 1px solid #dde2e8; border-radius: 9px; background: #f4f6f8; color: #37414f;
+  font: inherit; font-size: 11px; line-height: 16px; cursor: pointer; }
+.flagQuiet:hover { background: #e8ecf0; }

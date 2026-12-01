@@ -148,18 +148,22 @@ const pctTitle = (q: number | null | undefined) => (q === null || q === undefine
   : `${Math.round(q * 100)}th percentile of its own history`);
 const WATCH_CHECKS = new Set(['yield_curve']);     // the only check a monitor-only nation keeps
 
-// a crisis note column's news categories: its flag opens the nation's headlines of these kinds in the news viewer
-const NOTE_KINDS: Record<string, readonly string[]> = {
-  quake: ['disaster'], outbreak: ['pandemic'], conflict: ['war'], rating: ['financial'],
-  news: ['war', 'unrest', 'disaster', 'pandemic', 'financial'],
-};
+// the crisis columns: the sovereign rating as text, then one narrow flag column per news category: ⚑ and the
+// nation's headline count (48 hours); red when the matching crisis note flags (GDACS quake alert, WHO outbreak,
+// GDELT war escalation, a rating downgrade). The flag opens those headlines in the news viewer.
+const TEXT_NOTES = ['rating', 'rating_prev'];
+const FLAG_COLS = [
+  { key: 'disaster', title: 'Disaster', note: 'quake' }, { key: 'war', title: 'War', note: 'conflict' },
+  { key: 'pandemic', title: 'Pandemic', note: 'outbreak' }, { key: 'financial', title: 'Financial', note: 'rating' },
+] as const;
 interface NewsFocus { code: string; kinds: readonly string[]; at: number }
 
 function Flags({ data, nation, onPick, news, onFocus }: {
   data: FlagsData; nation: string; onPick: (code: string) => void; news: Headline[];
   onFocus: (code: string, kinds: readonly string[]) => void;
 }) {
-  const cols = data.checks.length + 3 + data.notes.length;
+  const notes = data.notes.filter(n => TEXT_NOTES.includes(n.key));
+  const cols = data.checks.length + 3 + notes.length + FLAG_COLS.length;
   // the checks' groups as runs of neighbouring columns (Growth, Jobs, Prices …); each run starts with a divider
   const groups: { name: string; span: number }[] = [];
   const starts = new Set<string>();
@@ -178,14 +182,20 @@ function Flags({ data, nation, onPick, news, onFocus }: {
             <th />
             <th colSpan={3}>Summary</th>
             {groups.map(g => <th key={g.name} colSpan={g.span} className={m.groupStart}>{g.name}</th>)}
-            <th colSpan={data.notes.length} className={m.groupStart}>Crisis notes (red text = flag)</th>
+            <th colSpan={notes.length} className={m.groupStart}>Sovereign rating</th>
+            <th colSpan={FLAG_COLS.length} className={m.groupStart}>Crisis news (⚑ headlines, 48h)</th>
           </tr>
           <tr>
             <th className={m.sticky}>Economy</th>
             <th>Status</th><th>Bearish</th><th>Bullish</th>
             {data.checks.map(c => <th key={c.key} title={c.help} className={divide(c.key)}>{c.title}</th>)}
-            {data.notes.map((n, i) => (
+            {notes.map((n, i) => (
               <th key={n.key} title={n.help} className={`${m.noteHead} ${i === 0 ? m.groupStart : ''}`}>{n.title}</th>
+            ))}
+            {FLAG_COLS.map((f, i) => (
+              <th key={f.key} className={`${m.flagCol} ${i === 0 ? m.groupStart : ''}`}
+                title={`${f.title} headlines naming the nation (48 hours); red when ${data.notes.find(n => n.key === f.note)?.help ?? 'its crisis note flags'}`}>
+                {f.title}</th>
             ))}
           </tr>
         </thead>
@@ -208,19 +218,23 @@ function Flags({ data, nation, onPick, news, onFocus }: {
                   : <td key={c.key} className={`${m.num} ${sigClass(r.signals[c.key])} ${divide(c.key)}`}
                       title={pctTitle(r.pctiles?.[c.key])}>{cell(r.values[c.key], c.unit)}</td>
                 ))}
-                {data.notes.map((n, i) => (
+                {notes.map((n, i) => (
                   <td key={n.key} className={`${m.note} ${i === 0 ? m.groupStart : ''} ${r.note_signals[n.key] === -1 ? m.redText : r.note_signals[n.key] === 1 ? m.greenText : ''}`}
-                    title={r.notes[n.key] || undefined}>
-                    {(() => {
-                      const kinds = NOTE_KINDS[n.key];
-                      const hits = kinds ? news.filter(h => h.code === r.code && kinds.includes(h.kind)).length : 0;
-                      return hits > 0 && (
-                        <button className={m.flagLink} title={`Open ${r.name}'s ${kinds.length > 1 ? 'crisis' : kinds[0]} headlines (${hits})`}
-                          onClick={e => { e.stopPropagation(); onFocus(r.code, kinds); }}>⚑ {hits}</button>
-                      );
-                    })()}
-                    {r.notes[n.key] || ''}</td>
+                    title={r.notes[n.key] || undefined}>{r.notes[n.key] || ''}</td>
                 ))}
+                {FLAG_COLS.map((f, i) => {
+                  const hits = news.filter(h => h.code === r.code && h.kind === f.key).length;
+                  const flagged = r.note_signals[f.note] === -1;
+                  const text = [r.notes[f.note], `${hits} ${f.key} headline${hits === 1 ? '' : 's'} in 48h`].filter(Boolean).join(' · ');
+                  return (
+                    <td key={f.key} className={`${m.flagCol} ${i === 0 ? m.groupStart : ''}`} title={text}>
+                      {(hits > 0 || flagged) && (
+                        <button className={flagged ? m.flagLink : m.flagQuiet}
+                          onClick={e => { e.stopPropagation(); onFocus(r.code, [f.key]); }}>⚑ {hits}</button>
+                      )}
+                    </td>
+                  );
+                })}
               </tr>
             )),
           ];
@@ -231,7 +245,7 @@ function Flags({ data, nation, onPick, news, onFocus }: {
         percentile). An inverted yield curve and the Sahm rule (0.50+) flag bearish on their own. Capacity and
         put/call use classic bands instead: capacity 75–90% bullish, above 90% or below 75% bearish; put/call above 1.20
         bullish, below 0.66 bearish. Click a nation to open
-        its charts and factors; click a ⚑ in a crisis note to read that nation’s headlines of that kind. Status: Crisis
+        its charts and factors; click a ⚑ to read that nation’s headlines of that kind (red: the crisis note flags — a GDACS quake alert, a WHO outbreak notice, a GDELT war escalation or a rating downgrade; hover for its text). Status: Crisis
         warning when bearish flags are over 75% of the flags or any crisis note flags; otherwise Bullish, Neutral or Watch on
         (bullish − bearish) ÷ flags against ±20%. GDP and the GDP estimate count double. n/a: no current figure.
         Greyed nations are monitor only (too little published data for the checks): their yield curve, sovereign rating
