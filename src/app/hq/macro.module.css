@@ -138,3 +138,7 @@ button.kind { cursor: pointer; }
   font: inherit; font-size: 11px; line-height: 16px; cursor: pointer; }
 .flagQuiet:hover { background: #e8ecf0; }
 .flag24 { font-size: 10px; opacity: .75; }
+.leader { margin-left: 6px; padding: 0 6px; border-radius: 8px; background: #e6f4ea; color: #1e8e4e; font-size: 11px; font-weight: 600; }
+.factorsHead { display: flex; align-items: center; gap: 6px; }
+.factorsHead select { padding: 2px 6px; border: 1px solid #cfd6de; border-radius: 5px; background: #fff; font: inherit;
+  font-size: 12px; font-weight: 600; letter-spacing: 0; text-transform: none; color: #1d2430; }

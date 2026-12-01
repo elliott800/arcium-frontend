@@ -1,6 +1,7 @@
 // The macro dashboard's data for the /hq "Macro" app: one nation's charts and factor table, and the global crisis flags
 // grid (every nation's flags, the Macro_Workbook Flags sheet) and the crisis news feed (every nation's crisis headlines
-// of the last 48 hours), from the Data Hub API's macro analytics
+// of the last 48 hours) and the business-cycle phase benchmarks (sector-rotation: each phase's volatility-weighted
+// index of its sector funds against gold), from the Data Hub API's macro analytics
 // (GET /v1/macro/data at DATAHUB_API_URL, as the site with MIDEND_SECRET).
 // ?nation=US (default) uses the owner's US dashboard and factors; any other code the generated view for that economy.
 // Any signed-in user, demo users included. Data only (names, units, levels, points): none of the owner's writing.
@@ -24,7 +25,24 @@ interface Slot { at: number; body: MacroBody | null; rebuilding: Promise<MacroBo
 const slots = new Map<string, Slot>();
 let timer: ReturnType<typeof setInterval> | null = null;
 
-const idsFor = (nation: string) => (nation === 'US' ? 'factors,dashboard,flags,news' : `country.${nation},flags,news`);
+const idsFor = (nation: string) =>
+  (nation === 'US' ? 'factors,dashboard,flags,news,sector-rotation' : `country.${nation},flags,news,sector-rotation`);
+const PHASE = /^Phase [1-4]$/;
+
+interface PhaseData { phases?: { phase: string; etfs: string[]; missing: string[] }[]; lines?: Record<string, Record<string, Pt[]>> }
+// Phase 1 to 4, each against gold (GLD): the Cycle tab's one chart
+function cycleOf(item: unknown, from: number | null) {
+  const d = (item as { data?: PhaseData } | undefined)?.data;
+  if (!d?.phases) return null;
+  const gold = d.lines?.GLD ?? {};
+  return {
+    denominator: 'GLD',
+    phases: d.phases.filter(p => PHASE.test(p.phase)).map(p => ({
+      phase: p.phase, etfs: p.etfs, missing: p.missing,
+      points: from === null ? (gold[p.phase] ?? []) : clipPoints(gold[p.phase] ?? [], from),
+    })),
+  };
+}
 
 function slot(nation: string): Slot {
   let s = slots.get(nation);
@@ -113,7 +131,7 @@ export async function GET(req: NextRequest) {
       asof: body.asof ?? null, years: years ?? 'max', nation, nations: flags?.nations ?? [],
       factors: clip((nation === 'US' ? items.factors : country?.factors) ?? null, from),
       dashboard: clip((nation === 'US' ? items.dashboard : country?.charts) ?? null, from),
-      flags, news: items.news ?? null,
+      flags, news: items.news ?? null, cycle: cycleOf(items['sector-rotation'], from),
     });
   } catch (e) {
     return NextResponse.json({ error: (e as Error).message }, { status: 502 });

@@ -36,11 +36,12 @@ interface NewsData { hours: number; asof: string | null; rows: Headline[] }
 interface MacroData {
   asof: string | null; years: number | 'max'; error?: string; nation: string; nations: Nation[]; flags: FlagsData | null;
   news: NewsData | null;
+  cycle: { denominator: string; phases: { phase: string; etfs: string[]; missing: string[]; points: Pt[] }[] } | null;
   factors: { rows?: FactorRow[]; score?: { bullish: number; neutral: number; bearish: number; read: number; score: number } } | null;
   dashboard: { sections?: { title: string; charts: Chart[] }[] } | null;
 }
 
-const TABS = ['Charts', 'Factors'] as const;
+const TABS = ['Charts', 'Factors', 'Cycle'] as const;
 const LOOKBACKS = [['1', '1y'], ['5', '5y'], ['10', '10y'], ['20', '20y'], ['max', 'Max']] as const;
 const COLORS = ['#0b8fd0', '#e67e22', '#27ae60', '#8e44ad'];
 const REFRESH_MS = 5 * 60_000;
@@ -386,15 +387,15 @@ function Factors({ data }: { data: NonNullable<MacroData['factors']> }) {
         </div>
       )}
       <div className={m.tableWrap}><table className={m.table}>
-        <thead><tr><th>Factor</th><th>Reading</th><th>Current</th><th>Average</th><th>Percentile</th><th>YoY change</th></tr></thead>
+        <thead><tr><th>Factor</th><th>Current</th><th>Reading</th><th>Average</th><th>Percentile</th><th>YoY change</th></tr></thead>
         <tbody>{rows.map(r => {
           const l = r.lines?.find(x => x.last) ?? r.lines?.[0];
           const st = r.status ?? (r.needs ? 'pending' : '');
           return [
             <tr key={r.id} className={m.row} onClick={() => setOpen(open === r.id ? null : r.id)} aria-expanded={open === r.id}>
               <td>{r.factor}</td>
-              <td><span className={`${m.pill} ${st === 'bullish' ? m.pillGood : st === 'bearish' ? m.pillBad : ''}`}>{st || '–'}</span></td>
               <td>{l?.last ? `${fmt(l.last.v)} ${l.units ?? ''}` : '–'}</td>
+              <td><span className={`${m.pill} ${st === 'bullish' ? m.pillGood : st === 'bearish' ? m.pillBad : ''}`}>{st || '–'}</span></td>
               <td>{fmt(r.stats?.average)}</td>
               <td>{r.stats?.pct_at_or_below !== undefined ? `${r.stats.pct_at_or_below}%` : '–'}</td>
               <td>{fmt(r.stats?.yoy_change)}</td>
@@ -424,6 +425,46 @@ function indexed(lines: Line[], base: number): Line[] {
     const first = pts[0]?.[1];
     return first ? { ...l, points: pts.map(p => [p[0], (p[1] / first) * base] as Pt) } : l;
   });
+}
+
+// the Cycle tab: the four business-cycle phase benchmarks (each a volatility-weighted index of its sector funds) as
+// ratios to gold on one chart, and which phase leads: the strongest move against gold over the last 13 weeks
+const WEEK = 7 * 86_400_000;
+function changeOver(pts: Pt[], ms: number): number | null {
+  if (pts.length < 2) return null;
+  const last = pts[pts.length - 1];
+  const then = [...pts].reverse().find(p => p[0] <= last[0] - ms);
+  return then ? last[1] / then[1] - 1 : null;
+}
+function Cycle({ data }: { data: NonNullable<MacroData['cycle']> }) {
+  const lines: Line[] = data.phases.map(p => ({ name: `${p.phase} bench (${p.etfs.join(', ')}) / gold`, points: p.points, units: '×' }));
+  const rows = data.phases.map(p => ({ ...p, last: p.points[p.points.length - 1]?.[1] ?? null,
+    m3: changeOver(p.points, 13 * WEEK), y1: changeOver(p.points, 52 * WEEK) }));
+  const leader = rows.filter(r => r.m3 !== null).sort((a, b) => b.m3! - a.m3!)[0];
+  const pct = (v: number | null) => (v === null ? '–' : `${v >= 0 ? '+' : ''}${(v * 100).toFixed(1)}%`);
+  return (
+    <section>
+      <h3 className={m.h3}>Business cycle phase benchmarks vs gold</h3>
+      <LineChart lines={lines} />
+      <div className={m.tableWrap}><table className={m.table}>
+        <thead><tr><th>Phase bench</th><th>Sector funds</th><th>vs gold</th><th>13 weeks</th><th>52 weeks</th></tr></thead>
+        <tbody>{rows.map(r => (
+          <tr key={r.phase}>
+            <td><b>{r.phase}</b>{leader?.phase === r.phase && <span className={m.leader}> leading</span>}</td>
+            <td>{r.etfs.join(', ')}{r.missing.length ? <small className={m.redText}> missing {r.missing.join(', ')}</small> : null}</td>
+            <td>{r.last === null ? '–' : `${fmt(r.last, 3)}×`}</td>
+            <td className={r.m3 === null ? '' : r.m3 >= 0 ? m.greenText : m.redText}>{pct(r.m3)}</td>
+            <td className={r.y1 === null ? '' : r.y1 >= 0 ? m.greenText : m.redText}>{pct(r.y1)}</td>
+          </tr>
+        ))}</tbody>
+      </table></div>
+      <p className={m.muted}>Each phase bench is a volatility-weighted index of its sector funds (daily returns weighted by
+        inverse volatility over the trailing year, reweighted monthly), divided by gold (GLD), weekly. Phase 1 early
+        cycle (consumer discretionary, tech), Phase 2 mid cycle (industrials, materials), Phase 3 late cycle (copper
+        miners, commodities, energy), Phase 4 recession (utilities, health care, staples). Leading: the strongest move
+        against gold over the last 13 weeks.</p>
+    </section>
+  );
 }
 
 function Charts({ data }: { data: NonNullable<MacroData['dashboard']> }) {
@@ -474,22 +515,22 @@ export default function UsMacro() {
   const regions = useMemo(() => [...new Set(nations.map(n => n.region))], [nations]);
   const name = nations.find(n => n.code === nation)?.name ?? nation;
   const shown = data && data.nation === nation ? data : null;
+  const nationSelect = (
+    <select value={nation} onChange={e => setNation(e.target.value)} aria-label="Nation">
+      {regions.map(rg => (
+        <optgroup key={rg} label={rg}>
+          {nations.filter(n => n.region === rg).map(n => (
+            <option key={n.code} value={n.code}>{n.name}{n.watch ? ' (monitor only)' : ''}</option>
+          ))}
+        </optgroup>
+      ))}
+    </select>
+  );
   return (
     <div className={m.root}>
       <div className={m.head}>
         <h2>{nation === 'US' ? 'US' : name} Macro</h2>
-        {tab === 'Charts' && <label className={m.pick}>
-          <span>Nation</span>
-          <select value={nation} onChange={e => setNation(e.target.value)} aria-label="Nation">
-            {regions.map(rg => (
-              <optgroup key={rg} label={rg}>
-                {nations.filter(n => n.region === rg).map(n => (
-                  <option key={n.code} value={n.code}>{n.name}{n.watch ? ' (monitor only)' : ''}</option>
-                ))}
-              </optgroup>
-            ))}
-          </select>
-        </label>}
+        {tab === 'Charts' && <label className={m.pick}><span>Nation</span>{nationSelect}</label>}
         <div className={m.tabs} role="tablist">
           {TABS.map(t => <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>{t}</button>)}
         </div>
@@ -504,10 +545,11 @@ export default function UsMacro() {
           {tab === 'Factors' && shown.flags && <Flags data={shown.flags} nation={nation} onPick={setNation}
             news={shown.news?.rows ?? []} onFocus={(code, kinds) => setFocus({ code, kinds, at: Date.now() })} />}
           {tab === 'Factors' && shown.factors && (
-            <section><h3 className={m.h3}>{name} factors</h3><Factors data={shown.factors} /></section>
+            <section><h3 className={`${m.h3} ${m.factorsHead}`}>{nationSelect} factors</h3><Factors data={shown.factors} /></section>
           )}
           {tab === 'Factors' && shown.news && <News data={shown.news} nations={nations} onPick={setNation} focus={focus} />}
           {tab === 'Charts' && shown.dashboard && <Charts data={shown.dashboard} />}
+          {tab === 'Cycle' && (shown.cycle ? <Cycle data={shown.cycle} /> : <p className={m.muted}>The phase benchmarks are not available yet.</p>)}
         </div>
       )}
       <p className={m.foot}>Sources: FRED, Cboe, Yahoo Finance, BIS, OECD, Eurostat, STOXX, sovereign ratings, GDACS, WHO and
