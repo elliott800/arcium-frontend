@@ -54,6 +54,18 @@ const withUnits = (v: number, u?: string) =>
   (u === '$' ? `$${fmt(v)}` : `${fmt(v)}${!u ? '' : /^[a-z]/i.test(u) ? ` ${u}` : u}`);
 const day = (t: number) => new Date(t).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
 
+// a series whose source stopped: its last point is older than its own cadence allows (daily 10 days, weekly 3 weeks,
+// monthly 100 days, quarterly 200 days, yearly 500): the date it stopped, else null
+const DAY_MS = 86_400_000;
+function staleSince(pts: Pt[] | undefined): string | null {
+  if (!pts || pts.length < 3) return null;
+  const gaps = pts.slice(1).map((p, i) => p[0] - pts[i][0]).sort((a, b) => a - b);
+  const step = gaps[Math.floor(gaps.length / 2)];
+  const limit = (step < 3 * DAY_MS ? 10 : step < 10 * DAY_MS ? 21 : step < 45 * DAY_MS ? 100 : step < 120 * DAY_MS ? 200 : 500) * DAY_MS;
+  const last = pts[pts.length - 1][0];
+  return Date.now() - last > limit ? new Date(last).toLocaleDateString(undefined, { year: 'numeric', month: 'short' }) : null;
+}
+
 type Scale = { lo: number; hi: number };
 function scaleOf(pts: Pt[]): Scale {
   let lo = Math.min(...pts.map(p => p[1])), hi = Math.max(...pts.map(p => p[1]));
@@ -126,7 +138,8 @@ function LineChart({ lines }: { lines: Line[] }) {
               {drawn.length > 1 && l.expr ? label(l.expr) : label(l.name)}
               {box.right && <small>({i === 0 ? 'left' : 'right'})</small>}
               <b>{withUnits(p[1], l.units)}</b>
-              <small>{day(p[0])}</small></span>
+              <small>{day(p[0])}</small>
+              {staleSince(l.points) && <small className={m.stale} title="The source stopped updating">stale since {staleSince(l.points)}</small>}</span>
           );
         })}
       </div>
@@ -394,7 +407,8 @@ function Factors({ data }: { data: NonNullable<MacroData['factors']> }) {
           return [
             <tr key={r.id} className={m.row} onClick={() => setOpen(open === r.id ? null : r.id)} aria-expanded={open === r.id}>
               <td>{r.factor}</td>
-              <td>{l?.last ? `${fmt(l.last.v)} ${l.units ?? ''}` : '–'}</td>
+              <td>{l?.last ? `${fmt(l.last.v)} ${l.units ?? ''}` : '–'}
+                {staleSince(l?.points) && <small className={m.stale} title="The source stopped updating"> stale since {staleSince(l?.points)}</small>}</td>
               <td><span className={`${m.pill} ${st === 'bullish' ? m.pillGood : st === 'bearish' ? m.pillBad : ''}`}>{st || '–'}</span></td>
               <td>{fmt(r.stats?.average)}</td>
               <td>{r.stats?.pct_at_or_below !== undefined ? `${r.stats.pct_at_or_below}%` : '–'}</td>
@@ -545,7 +559,11 @@ export default function UsMacro() {
           {tab === 'Factors' && shown.flags && <Flags data={shown.flags} nation={nation} onPick={setNation}
             news={shown.news?.rows ?? []} onFocus={(code, kinds) => setFocus({ code, kinds, at: Date.now() })} />}
           {tab === 'Factors' && shown.factors && (
-            <section><h3 className={`${m.h3} ${m.factorsHead}`}>{nationSelect} factors</h3><Factors data={shown.factors} /></section>
+            <section><h3 className={`${m.h3} ${m.factorsHead}`}>{nationSelect} factors summary
+              {(() => {
+                const st = shown.flags?.rows.find(r => r.code === nation)?.status;
+                return st ? <span className={`${m.status} ${m.headStatus} ${STATUS_CLASS[st] ?? ''}`} title="The nation's crisis flags status">{st}</span> : null;
+              })()}</h3><Factors data={shown.factors} /></section>
           )}
           {tab === 'Factors' && shown.news && <News data={shown.news} nations={nations} onPick={setNation} focus={focus} />}
           {tab === 'Charts' && shown.dashboard && <Charts data={shown.dashboard} />}
