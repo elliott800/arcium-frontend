@@ -229,17 +229,23 @@ const ago = (iso: string) => {
   return min < 60 ? `${min}m` : min < 48 * 60 ? `${Math.floor(min / 60)}h` : `${Math.floor(min / 1440)}d`;
 };
 
-// the crisis news feed: a nation selector (all nations, the monitor-only ones, or one nation by region), then one
-// clickable row per kind with its count, which opens to that kind's headlines, newest first
+// the crisis news feed, one column: a nation selector (all nations, the monitor-only ones, or one nation), then a
+// clickable row per nation (count, kinds, latest) that opens its categories, each of which opens its headlines
 function News({ data, nations, onPick }: { data: NewsData; nations: Nation[]; onPick: (code: string) => void }) {
   const [scope, setScope] = useState('all');           // 'all', 'watch' or a nation code
   const [open, setOpen] = useState<Set<string>>(new Set());
   const regions = [...new Set(nations.map(n => n.region))];
   const count = (code: string) => data.rows.filter(r => r.code === code).length;
   const rows = data.rows.filter(r => (scope === 'all' ? true : scope === 'watch' ? r.watch : r.code === scope));
+  const byNation: { code: string; name: string; watch: boolean; items: Headline[] }[] = [];
+  for (const r of rows) {                              // rows are newest first, so nations order by latest headline
+    let g = byNation.find(x => x.code === r.code);
+    if (!g) { g = { code: r.code, name: r.name, watch: r.watch, items: [] }; byNation.push(g); }
+    g.items.push(r);
+  }
+  const single = scope !== 'all' && scope !== 'watch';
+  const isOpen = (k: string) => open.has(k);
   const toggle = (k: string) => setOpen(s => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; });
-  const label = scope === 'all' ? 'all nations' : scope === 'watch' ? 'the monitor-only nations'
-    : nations.find(n => n.code === scope)?.name ?? scope;
   return (
     <section>
       <h3 className={m.h3}>Crisis news</h3>
@@ -258,39 +264,60 @@ function News({ data, nations, onPick }: { data: NewsData; nations: Nation[]; on
             ))}
           </select>
         </label>
-        <span className={m.muted}>{rows.length} headlines in the last {data.hours} hours</span>
+        <span className={m.muted}>{rows.length} headlines from {byNation.length} nation{byNation.length === 1 ? '' : 's'} in
+          the last {data.hours} hours</span>
       </div>
       <div className={m.newsWrap}>
-        {KINDS.map(k => {
-          const items = rows.filter(r => r.kind === k);
-          const isOpen = open.has(k) && items.length > 0;
+        {!byNation.length && <p className={`${m.muted} ${m.newsEmpty}`}>No crisis headlines in the last {data.hours} hours.</p>}
+        {byNation.map(g => {
+          const nOpen = single || isOpen(g.code);
           return (
-            <div key={k} className={m.kindGroup}>
-              <button className={m.kindHead} aria-expanded={isOpen} disabled={!items.length} onClick={() => toggle(k)}>
-                <span className={m.chev}>{isOpen ? '▾' : '▸'}</span>
-                <span className={`${m.kind} ${KIND_CLASS[k]}`}>{k}</span>
-                <b>{items.length}</b>
-                <span className={m.latest}>{items[0] ? `${ago(items[0].time)} ago · ${items[0].name}: ${items[0].title}` : 'none'}</span>
+            <div key={g.code} className={m.kindGroup}>
+              <button className={`${m.kindHead} ${m.nationHead}`} aria-expanded={nOpen} onClick={() => !single && toggle(g.code)}>
+                <span className={m.chev}>{nOpen ? '▾' : '▸'}</span>
+                <span className={`${m.nationName} ${g.watch ? m.watchName : ''}`}>{g.name}</span>
+                <b>{g.items.length}</b>
+                {KINDS.filter(k => g.items.some(r => r.kind === k)).map(k => (
+                  <span key={k} className={`${m.kind} ${KIND_CLASS[k]}`}>{k} {g.items.filter(r => r.kind === k).length}</span>
+                ))}
+                <span className={m.latest}>{ago(g.items[0].time)} ago · {g.items[0].title}</span>
               </button>
-              {isOpen && (
-                <ul className={m.news}>{items.map(r => (
-                  <li key={`${r.code}-${r.time}-${r.title}`}>
-                    <time dateTime={r.time} title={new Date(r.time).toLocaleString()}>{ago(r.time)}</time>
-                    <button className={`${m.newsNation} ${r.watch ? m.watchName : ''}`} onClick={() => onPick(r.code)}
-                      title={`Open ${r.name}`}>{r.name}</button>
-                    {r.link
-                      ? <a href={r.link} target="_blank" rel="noopener noreferrer">{r.title}</a>
-                      : <span>{r.title}</span>}
-                    {r.source && <small>{r.source}</small>}
-                  </li>
-                ))}</ul>
+              {nOpen && (
+                <div className={m.nationBody}>
+                  {KINDS.filter(k => g.items.some(r => r.kind === k)).map(k => {
+                    const items = g.items.filter(r => r.kind === k);
+                    const key = `${g.code}:${k}`;
+                    return (
+                      <div key={k} className={m.kindGroup}>
+                        <button className={m.kindHead} aria-expanded={isOpen(key)} onClick={() => toggle(key)}>
+                          <span className={m.chev}>{isOpen(key) ? '▾' : '▸'}</span>
+                          <span className={`${m.kind} ${KIND_CLASS[k]}`}>{k}</span>
+                          <b>{items.length}</b>
+                          <span className={m.latest}>{ago(items[0].time)} ago · {items[0].title}</span>
+                        </button>
+                        {isOpen(key) && (
+                          <ul className={m.news}>{items.map(r => (
+                            <li key={`${r.time}-${r.title}`}>
+                              <time dateTime={r.time} title={new Date(r.time).toLocaleString()}>{ago(r.time)}</time>
+                              {r.link
+                                ? <a href={r.link} target="_blank" rel="noopener noreferrer">{r.title}</a>
+                                : <span>{r.title}</span>}
+                              {r.source && <small>{r.source}</small>}
+                            </li>
+                          ))}</ul>
+                        )}
+                      </div>
+                    );
+                  })}
+                  <button className={m.openNation} onClick={() => onPick(g.code)}>Open {g.name}’s flags and factors</button>
+                </div>
               )}
             </div>
           );
         })}
       </div>
-      <p className={m.muted}>Click a category to see its headlines for {label}. Google News headlines naming the nation
-        with crisis terms, checked every 15 minutes; matched by keyword, so some are not crises.</p>
+      <p className={m.muted}>Click a nation to see its crisis categories, and a category to see its headlines. Google News
+        headlines naming the nation with crisis terms, checked every 15 minutes; matched by keyword, so some are not crises.</p>
     </section>
   );
 }

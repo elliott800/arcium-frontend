@@ -122,3 +122,11 @@ button.kind { cursor: pointer; }
 .chev { flex: none; width: 12px; color: #6b7685; }
 .latest { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #6b7685; font-size: 12px; }
 .kindGroup .news { background: #fbfcfd; border-top: 1px solid #eef1f4; }
+.nationHead { font-weight: 600; }
+.nationName { flex: none; min-width: 120px; }
+.nationBody { padding-left: 18px; background: #fbfcfd; border-top: 1px solid #eef1f4; }
+.nationBody .kindHead { background: transparent; font-weight: 400; }
+.openNation { margin: 4px 0 6px 10px; padding: 0; border: 0; background: none; font: inherit; font-size: 12px;
+  color: #0b8fd0; cursor: pointer; }
+.openNation:hover { text-decoration: underline; }
+.newsEmpty { margin: 0; padding: 8px 10px; }
