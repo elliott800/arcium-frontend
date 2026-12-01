@@ -9,6 +9,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import s from './hq.module.css';
 import UsMacro from './UsMacro';
+import Account from './Account';
 
 export interface AppDef {
   id: string; title: string; summary: string; Body?: () => React.ReactNode;
@@ -108,8 +109,8 @@ const SERVICES: AppDef[] = [
     ['serviceshub', 'Services Hub', 'Arcium services and the trader tools.'],
     ['arcade', 'Arcade', 'Games and challenges.'],
     ['sites', 'Arcium Sites', 'The client portal for Arcium Sites.'],
-    ['account', 'Account', 'Your account, sign-in and plans.'],
   ] as const).map(([id, title, what]) => ({ id, title, summary: what, Body: placeholder(title, what) })),
+  { id: 'account', title: 'Account', summary: 'Your account, sign-in and passkeys.', Body: Account, size: { w: 520, h: 420 } },
 ];
 
 // The control panel: at most two in a workspace, one docked as the nav (CONTROL) and one floating as a modal
