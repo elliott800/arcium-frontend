@@ -209,7 +209,9 @@ function Flags({ data, nation, onPick }: { data: FlagsData; nation: string; onPi
       </table></div>
       <p className={m.muted}>Each check is ranked against its own full history: above its 70th percentile or below its 30th
         flags bullish or bearish (the direction depends on the check; hover a heading for its rule, a cell for its
-        percentile). An inverted yield curve and the Sahm rule (0.50+) flag bearish on their own. Click a nation to open
+        percentile). An inverted yield curve and the Sahm rule (0.50+) flag bearish on their own. Capacity and
+        put/call use classic bands instead: capacity 75–90% bullish, above 90% or below 75% bearish; put/call above 1.20
+        bullish, below 0.66 bearish. Click a nation to open
         its charts and factors. Status: Crisis
         warning when bearish flags are over 75% of the flags or any crisis note flags; otherwise Bullish, Neutral or Watch on
         (bullish − bearish) ÷ flags against ±20%. GDP and the GDP estimate count double. n/a: no current figure.
