@@ -36,7 +36,7 @@ interface NewsData { hours: number; asof: string | null; rows: Headline[] }
 interface MacroData {
   asof: string | null; years: number | 'max'; error?: string; nation: string; nations: Nation[]; flags: FlagsData | null;
   news: NewsData | null;
-  cycle: { phases: { phase: string; etfs: string[]; missing: string[]; points: Pt[] }[] } | null;
+  cycle: { phases: { phase: string; etfs: string[]; missing: string[]; points: Pt[]; change13?: number | null; change52?: number | null }[] } | null;
   factors: { rows?: FactorRow[]; score?: { bullish: number; neutral: number; bearish: number; read: number; score: number } } | null;
   dashboard: { sections?: { title: string; charts: Chart[] }[] } | null;
 }
@@ -563,7 +563,7 @@ function changeOver(pts: Pt[], ms: number): number | null {
 function Cycle({ data }: { data: NonNullable<MacroData['cycle']> }) {
   const lines: Line[] = indexed(data.phases.map(p => ({ name: `${p.phase} bench`, points: p.points, units: '' })), 100);
   const rows = data.phases.map((p, i) => ({ ...p, last: lines[i]?.points?.[lines[i].points!.length - 1]?.[1] ?? null,
-    m3: changeOver(p.points, 13 * WEEK), y1: changeOver(p.points, 52 * WEEK) }));
+    m3: p.change13 ?? changeOver(p.points, 13 * WEEK), y1: p.change52 ?? changeOver(p.points, 52 * WEEK) }));
   const leader = rows.filter(r => r.m3 !== null).sort((a, b) => b.m3! - a.m3!)[0];
   const pct = (v: number | null) => (v === null ? '–' : `${v >= 0 ? '+' : ''}${(v * 100).toFixed(1)}%`);
   return (
@@ -639,6 +639,18 @@ export default function UsMacro() {
   const regions = useMemo(() => [...new Set(nations.map(n => n.region))], [nations]);
   const name = nations.find(n => n.code === nation)?.name ?? nation;
   const shown = data && data.nation === nation ? data : null;
+  // the Cycle tab's selector: the same nation, every nation but the United States greyed out (no data yet)
+  const cycleSelect = (
+    <select value={nation} onChange={e => setNation(e.target.value)} aria-label="Nation">
+      {regions.map(rg => (
+        <optgroup key={rg} label={rg}>
+          {nations.filter(n => n.region === rg).map(n => (
+            <option key={n.code} value={n.code} disabled={n.code !== 'US'}>{n.name}{n.code !== 'US' ? ' (no cycle data yet)' : ''}</option>
+          ))}
+        </optgroup>
+      ))}
+    </select>
+  );
   const nationSelect = (
     <select value={nation} onChange={e => setNation(e.target.value)} aria-label="Nation">
       {regions.map(rg => (
@@ -655,6 +667,7 @@ export default function UsMacro() {
       <div className={m.head}>
         <h2>{nation === 'US' ? 'US' : name} Macro</h2>
         {tab === 'Charts' && <label className={m.pick}><span>Nation</span>{nationSelect}</label>}
+        {tab === 'Cycle' && <label className={m.pick}><span>Nation</span>{cycleSelect}</label>}
         <div className={m.tabs} role="tablist">
           {TABS.map(t => <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>{t}</button>)}
         </div>
@@ -677,7 +690,9 @@ export default function UsMacro() {
           )}
           {tab === 'Factors' && shown.news && <News data={shown.news} nations={nations} onPick={setNation} focus={focus} />}
           {tab === 'Charts' && shown.dashboard && <Charts data={shown.dashboard} />}
-          {tab === 'Cycle' && (shown.cycle ? <Cycle data={shown.cycle} /> : <p className={m.muted}>The phase benchmarks are not available yet.</p>)}
+          {tab === 'Cycle' && (nation !== 'US'
+            ? <p className={m.muted}>Cycle analysis covers the United States for now: pick it above.</p>
+            : shown.cycle ? <Cycle data={shown.cycle} /> : <p className={m.muted}>The phase benchmarks are not available yet.</p>)}
         </div>
       )}
       <p className={m.foot}>Sources: FRED, Cboe, Yahoo Finance, BIS, OECD, Eurostat, STOXX, sovereign ratings, GDACS, WHO and

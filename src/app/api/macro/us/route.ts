@@ -31,6 +31,15 @@ const PHASE = /^Phase [1-4]$/;
 
 interface PhaseData { phases?: { phase: string; etfs: string[]; missing: string[] }[]; index_lines?: Record<string, Pt[]> }
 // Phase 1 to 4, each its volatility-weighted index (the Cycle tab rebases them to 100 at the window's start)
+const WEEK_MS = 7 * 86_400_000;
+// the change over `ms` up to the last point, from the whole series (so the window picked never hides it)
+function changeOver(pts: Pt[], ms: number): number | null {
+  if (pts.length < 2) return null;
+  const last = pts[pts.length - 1];
+  for (let i = pts.length - 1; i >= 0; i--) if (pts[i][0] <= last[0] - ms) return last[1] / pts[i][1] - 1;
+  return null;
+}
+
 function cycleOf(item: unknown, from: number | null) {
   const d = (item as { data?: PhaseData } | undefined)?.data;
   if (!d?.phases) return null;
@@ -39,6 +48,7 @@ function cycleOf(item: unknown, from: number | null) {
     phases: d.phases.filter(p => PHASE.test(p.phase)).map(p => ({
       phase: p.phase, etfs: p.etfs, missing: p.missing,
       points: from === null ? (idx[p.phase] ?? []) : clipPoints(idx[p.phase] ?? [], from),
+      change13: changeOver(idx[p.phase] ?? [], 13 * WEEK_MS), change52: changeOver(idx[p.phase] ?? [], 52 * WEEK_MS),
     })),
   };
 }
