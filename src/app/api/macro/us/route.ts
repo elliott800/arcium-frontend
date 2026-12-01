@@ -20,7 +20,9 @@ const YEAR_MS = 365.25 * 86_400_000;
 const NATION = /^[A-Z]{2,8}$/;
 
 type Pt = [number, number];
-interface MacroBody { asof?: string; items?: Record<string, Record<string, unknown>> }
+interface MacroBody { asof?: string; items?: Record<string, Record<string, unknown>>; assets?: Record<string, { points?: Pt[] }> }
+// the Cycle tab's cross-asset chart: stocks, high yield, commodities and the dollar
+const ASSETS = [['SPY', 'S&P 500 (SPY)'], ['JNK', 'High yield bonds (JNK)'], ['DBC', 'Commodities (DBC)'], ['UUP', 'US dollar (UUP)']] as const;
 interface Slot { at: number; body: MacroBody | null; rebuilding: Promise<MacroBody> | null; lastUsed: number }
 const slots = new Map<string, Slot>();
 let timer: ReturnType<typeof setInterval> | null = null;
@@ -70,6 +72,10 @@ function rebuild(nation: string): Promise<MacroBody> {
       });
       if (!r.ok) throw new Error(`The Data Hub API answered ${r.status}.`);
       const body = await r.json() as MacroBody;
+      const pr = await fetch(`${base}/v1/points?parts=${ASSETS.map(([t]) => `price:${t}`).join(',')}`, {
+        headers: { 'X-Midend-Key': process.env.MIDEND_SECRET ?? '' }, cache: 'no-store',
+      }).catch(() => null);
+      body.assets = pr?.ok ? ((await pr.json()) as { points?: MacroBody['assets'] }).points ?? {} : s.body?.assets ?? {};
       s.at = Date.now(); s.body = body;
       return body;
     } finally {
@@ -141,6 +147,11 @@ export async function GET(req: NextRequest) {
       factors: clip((nation === 'US' ? items.factors : country?.factors) ?? null, from),
       dashboard: clip((nation === 'US' ? items.dashboard : country?.charts) ?? null, from),
       flags, news: items.news ?? null, cycle: cycleOf(items['sector-rotation'], from),
+      assets: ASSETS.map(([t, name]) => {
+        const pts = body.assets?.[`price:${t}`]?.points ?? [];
+        return { symbol: t, name, points: from === null ? pts : clipPoints(pts, from),
+          change13: changeOver(pts, 13 * WEEK_MS), change52: changeOver(pts, 52 * WEEK_MS) };
+      }),
     });
   } catch (e) {
     return NextResponse.json({ error: (e as Error).message }, { status: 502 });

@@ -37,6 +37,7 @@ interface MacroData {
   asof: string | null; years: number | 'max'; error?: string; nation: string; nations: Nation[]; flags: FlagsData | null;
   news: NewsData | null;
   cycle: { phases: { phase: string; etfs: string[]; missing: string[]; points: Pt[]; change13?: number | null; change52?: number | null }[] } | null;
+  assets?: { symbol: string; name: string; points: Pt[]; change13: number | null; change52: number | null }[];
   factors: { rows?: FactorRow[]; score?: { bullish: number; neutral: number; bearish: number; read: number; score: number } } | null;
   dashboard: { sections?: { title: string; charts: Chart[] }[] } | null;
 }
@@ -560,13 +561,14 @@ function changeOver(pts: Pt[], ms: number): number | null {
   const then = [...pts].reverse().find(p => p[0] <= last[0] - ms);
   return then ? last[1] / then[1] - 1 : null;
 }
-function Cycle({ data }: { data: NonNullable<MacroData['cycle']> }) {
+function Cycle({ data, assets }: { data: NonNullable<MacroData['cycle']>; assets: NonNullable<MacroData['assets']> }) {
   const lines: Line[] = indexed(data.phases.map(p => ({ name: `${p.phase} bench`, points: p.points, units: '' })), 100);
   const rows = data.phases.map((p, i) => ({ ...p, last: lines[i]?.points?.[lines[i].points!.length - 1]?.[1] ?? null,
     m3: p.change13 ?? changeOver(p.points, 13 * WEEK), y1: p.change52 ?? changeOver(p.points, 52 * WEEK) }));
   const leader = rows.filter(r => r.m3 !== null).sort((a, b) => b.m3! - a.m3!)[0];
   const pct = (v: number | null) => (v === null ? '–' : `${v >= 0 ? '+' : ''}${(v * 100).toFixed(1)}%`);
   return (
+    <>
     <section>
       <h3 className={m.h3}>Business cycle phase benchmarks, indexed (100 = start of the window)</h3>
       <LineChart lines={lines} />
@@ -587,6 +589,36 @@ function Cycle({ data }: { data: NonNullable<MacroData['cycle']> }) {
         cycle (consumer discretionary, tech), Phase 2 mid cycle (industrials, materials), Phase 3 late cycle (copper
         miners, commodities, energy), Phase 4 recession (utilities, health care, staples). Leading: the strongest move
         over the last 13 weeks.</p>
+    </section>
+    {assets.length > 0 && <Assets assets={assets} />}
+    </>
+  );
+}
+
+// the cross-asset index under the phase chart: stocks, high yield, commodities and the dollar, rebased to 100
+function Assets({ assets }: { assets: NonNullable<MacroData['assets']> }) {
+  const lines: Line[] = indexed(assets.map(a => ({ name: a.name, points: a.points, units: '' })), 100);
+  const pct = (v: number | null) => (v === null ? '–' : `${v >= 0 ? '+' : ''}${(v * 100).toFixed(1)}%`);
+  return (
+    <section>
+      <h3 className={m.h3}>Cross-asset index: stocks, high yield, commodities, dollar (100 = start of the window)</h3>
+      <LineChart lines={lines} />
+      <div className={m.tableWrap}><table className={m.table}>
+        <thead><tr><th>Asset</th><th>Fund</th><th>Indexed</th><th>13 weeks</th><th>52 weeks</th></tr></thead>
+        <tbody>{assets.map((a, i) => {
+          const last = lines[i]?.points?.[lines[i].points!.length - 1]?.[1] ?? null;
+          return (
+            <tr key={a.symbol}>
+              <td><b>{a.name.replace(/ \(.*\)$/, '')}</b></td><td>{a.symbol}</td>
+              <td>{last === null ? '–' : fmt(last, 1)}</td>
+              <td className={a.change13 === null ? '' : a.change13 >= 0 ? m.greenText : m.redText}>{pct(a.change13)}</td>
+              <td className={a.change52 === null ? '' : a.change52 >= 0 ? m.greenText : m.redText}>{pct(a.change52)}</td>
+            </tr>
+          );
+        })}</tbody>
+      </table></div>
+      <p className={m.muted}>Risk on: stocks and high yield up, the dollar down. Risk off: the dollar up, high yield
+        lagging. Commodities lead late in the cycle.</p>
     </section>
   );
 }
@@ -692,7 +724,7 @@ export default function UsMacro() {
           {tab === 'Charts' && shown.dashboard && <Charts data={shown.dashboard} />}
           {tab === 'Cycle' && (nation !== 'US'
             ? <p className={m.muted}>Cycle analysis covers the United States for now: pick it above.</p>
-            : shown.cycle ? <Cycle data={shown.cycle} /> : <p className={m.muted}>The phase benchmarks are not available yet.</p>)}
+            : shown.cycle ? <Cycle data={shown.cycle} assets={shown.assets ?? []} /> : <p className={m.muted}>The phase benchmarks are not available yet.</p>)}
         </div>
       )}
       <p className={m.foot}>Sources: FRED, Cboe, Yahoo Finance, BIS, OECD, Eurostat, STOXX, sovereign ratings, GDACS, WHO and
