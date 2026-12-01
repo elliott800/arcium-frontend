@@ -171,3 +171,10 @@ button.kind { cursor: pointer; }
 .monthTable td small { color: #6b7685; font-variant-numeric: tabular-nums; }
 .upGood { background: #e6f4ea; }
 .upBad { background: #fdecea; }
+.monthHover { fill: #eef2f6; }
+.sectorTable td, .sectorTable th { padding: 2px 5px; }
+.sectorGroup { border-top: 2px solid #dde2e8; }
+.sectorName { vertical-align: top; text-align: left; min-width: 130px; }
+.sectorName b, .sectorName small { display: block; }
+.sectorName small { color: #6b7685; }
+.statName { color: #6b7685; white-space: nowrap; }
