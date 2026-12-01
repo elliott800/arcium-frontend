@@ -271,12 +271,18 @@ const WATCH_CHECKS = new Set(['yield_curve']);     // the only check a monitor-o
 
 // the crisis columns: the sovereign rating as text, then one narrow flag column per news category: ⚑ and the
 // nation's headline count (48 hours); red when the matching crisis note flags (GDACS quake alert, WHO outbreak,
-// GDELT war escalation); Financial shows only on a financial-crisis signal (put/call above 1.20 or an inverted curve). The flag opens those headlines in the news viewer.
+// GDELT war escalation); Financial shows only on a financial-crisis signal (put/call above 1.20, an inverted curve or a sovereign downgrade, made or expected). The flag opens those headlines in the news viewer.
 const TEXT_NOTES = ['rating', 'rating_prev'];
-// a nation's financial-crisis signal, or null: put/call above 1.20, or an inverted curve (its lowest spread below 0)
+// a nation's financial-crisis signal, or null: put/call above 1.20, an inverted curve (its lowest spread below 0), or a
+// sovereign downgrade (in the last 30 days, or a negative outlook: a downgrade expected)
 function financialSignal(r: FlagRow): string | null {
   const pc = r.values.put_call, curve = r.values.yield_curve;
   const out = [];
+  if (r.note_signals.rating === -1) {
+    const t = r.notes.rating ?? '';
+    out.push(t.includes('NEGATIVE OUTLOOK') ? `sovereign downgrade expected (${t.replace(/^▼ NEGATIVE OUTLOOK · /, '')}, negative outlook)`
+      : `sovereign downgrade (${t.replace(/^▼ DOWNGRADE · /, '')})`);
+  }
   if (pc !== null && pc !== undefined && pc > 1.2) out.push(`put/call ${fmt(pc)} (above 1.20: extreme fear)`);
   if (curve !== null && curve !== undefined && curve < 0) out.push(`yield curve inverted (${fmt(curve)} pp)`);
   return out.length ? `Financial crisis signal: ${out.join(' and ')}` : null;
@@ -355,8 +361,8 @@ function Flags({ data, nation, onPick, news, onFocus }: {
                   const mine = news.filter(h => h.code === r.code && h.kind === f.key);
                   const hits = mine.length;
                   const today = mine.filter(h => Date.now() - Date.parse(h.time) <= 86_400_000).length;
-                  // Financial flags only on a financial-crisis signal: put/call above 1.20 (extreme fear) or an inverted
-                  // yield curve (any spread below 0); its headlines show only then
+                  // Financial flags only on a financial-crisis signal: put/call above 1.20 (extreme fear), an inverted
+                  // yield curve (any spread below 0) or a sovereign downgrade (made or expected); its headlines show only then
                   const fin = f.key === 'financial' ? financialSignal(r) : null;
                   const flagged = f.key === 'financial' ? !!fin : r.note_signals[f.note] === -1;
                   if (f.key === 'financial' && !fin) return <td key={f.key} className={`${m.flagCol} ${i === 0 ? m.groupStart : ''}`} />;
@@ -381,7 +387,7 @@ function Flags({ data, nation, onPick, news, onFocus }: {
         percentile). An inverted yield curve and the Sahm rule (0.50+) flag bearish on their own. Capacity and
         put/call use classic bands instead: capacity 75–90% bullish, above 90% or below 75% bearish; put/call above 1.20
         bullish, below 0.66 bearish. Click a nation to open
-        its charts and factors; click a ⚑ to read that nation’s headlines of that kind (red: the crisis note flags — a GDACS quake alert, a WHO outbreak notice, a GDELT war escalation; Financial appears only on a financial-crisis signal: put/call above 1.20 or an inverted yield curve; hover for its text). Status: Crisis
+        its charts and factors; click a ⚑ to read that nation’s headlines of that kind (red: the crisis note flags — a GDACS quake alert, a WHO outbreak notice, a GDELT war escalation; Financial appears only on a financial-crisis signal: put/call above 1.20, an inverted yield curve, or a sovereign downgrade in the last 30 days or a negative outlook; hover for its text). Status: Crisis
         warning when bearish flags are over 75% of the flags or any crisis note flags; otherwise Bullish, Neutral or Watch on
         (bullish − bearish) ÷ flags against ±20%. GDP and the GDP estimate count double. n/a: no current figure.
         Greyed nations are monitor only (too little published data for the checks): their yield curve, sovereign rating

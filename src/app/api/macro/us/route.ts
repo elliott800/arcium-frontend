@@ -8,19 +8,23 @@
 // Points are clipped to the last `years` (default 10, `max` for all).
 // Speed: building the data takes the Data Hub API a few seconds, so nobody waits for it. The last copy of each nation
 // is served at once; when it is older than FRESH_MS it is rebuilt in the background (one rebuild per nation at a time),
-// and while a nation has been asked for in the last hour a timer keeps it rebuilt every FRESH_MS. Only the very first
-// request for a nation waits.
+// and while a nation has been asked for in the last KEEP_WARM_MS a timer keeps it rebuilt every FRESH_MS. A rebuild
+// asks for each view and the prices at the same time (the slowest part sets the wait, not their sum), and works out
+// the seasonals once, not on every request. Only the very first request for a nation waits.
 
 import { type NextRequest, NextResponse } from 'next/server';
 import { requireUser } from '@/lib/auth';
 
-const FRESH_MS = 2 * 60_000;
-const KEEP_WARM_MS = 60 * 60_000;
+const FRESH_MS = 3 * 60_000;
+const KEEP_WARM_MS = 24 * 60 * 60_000;
 const YEAR_MS = 365.25 * 86_400_000;
 const NATION = /^[A-Z]{2,8}$/;
 
 type Pt = [number, number];
-interface MacroBody { asof?: string; items?: Record<string, Record<string, unknown>>; assets?: Record<string, { points?: Pt[] }> }
+interface MacroBody {
+  asof?: string; items?: Record<string, Record<string, unknown>>; assets?: Record<string, { points?: Pt[] }>;
+  seasonals?: unknown; sectors?: unknown;     // worked out once per rebuild
+}
 // the Cycle tab's seasonals: each instrument's year so far against its seasonal year (charts with a 2-sigma band and a
 // monthly table), and the sector funds' monthly seasonals (tables only)
 const SEASONALS = [
@@ -137,16 +141,39 @@ function rebuild(nation: string): Promise<MacroBody> {
     try {
       const base = (process.env.DATAHUB_API_URL ?? '').replace(/\/+$/, '');
       if (!base) throw new Error('The Data Hub API is not configured here (DATAHUB_API_URL).');
-      const r = await fetch(`${base}/v1/macro/data?ids=${idsFor(nation)}`, {
+      const get = (path: string) => fetch(`${base}${path}`, {
         headers: { 'X-Midend-Key': process.env.MIDEND_SECRET ?? '' }, cache: 'no-store',
       });
-      if (!r.ok) throw new Error(`The Data Hub API answered ${r.status}.`);
-      const body = await r.json() as MacroBody;
       const parts = [...ASSETS.map(([t]) => t), ...SEASONAL_SYMBOLS].map(t => `price:${encodeURIComponent(t)}`).join(',');
-      const pr = await fetch(`${base}/v1/points?parts=${parts}`, {
-        headers: { 'X-Midend-Key': process.env.MIDEND_SECRET ?? '' }, cache: 'no-store',
-      }).catch(() => null);
-      body.assets = pr?.ok ? ((await pr.json()) as { points?: MacroBody['assets'] }).points ?? {} : s.body?.assets ?? {};
+      // every view and the prices at once: the Data Hub API builds them side by side
+      const [views, pr] = await Promise.all([
+        Promise.all(idsFor(nation).split(',').map(async id => {
+          const r = await get(`/v1/macro/data?ids=${id}`);
+          if (!r.ok) throw new Error(`The Data Hub API answered ${r.status}.`);
+          return await r.json() as MacroBody;
+        })),
+        get(`/v1/points?parts=${parts}`).catch(() => null),
+      ]);
+      const body: MacroBody = {
+        asof: views.map(v => v.asof).filter((x): x is string => !!x).sort().pop(),
+        items: Object.assign({}, ...views.map(v => v.items ?? {})),
+      };
+      if (!pr?.ok && s.body) {             // the prices failed: keep the last copy's
+        Object.assign(body, { assets: s.body.assets, seasonals: s.body.seasonals, sectors: s.body.sectors });
+        s.at = Date.now(); s.body = body;
+        return body;
+      }
+      body.assets = pr?.ok ? ((await pr.json()) as { points?: MacroBody['assets'] }).points ?? {} : {};
+      const price = (t: string) => body.assets?.[`price:${t}`]?.points ?? [];
+      body.seasonals = SEASONALS.map(([group, xs]) => ({
+        group, items: xs.map(([t, name]) => ({ symbol: t, name, ...(seasonalOf(price(t)) ?? { pending: true }) })),
+      }));
+      body.sectors = SECTORS.map(([t, name]) => {
+        const ms = monthStats(price(t));
+        return { symbol: t, name, years: ms?.stats[0].n ?? null, months: ms?.stats ?? null };
+      });
+      // only the cross-asset funds' prices are sent on; the seasonal ones are summarised above
+      body.assets = Object.fromEntries(ASSETS.map(([t]) => [`price:${t}`, { points: price(t) }]));
       s.at = Date.now(); s.body = body;
       return body;
     } finally {
@@ -219,13 +246,7 @@ export async function GET(req: NextRequest) {
       factors: clip((nation === 'US' ? items.factors : country?.factors) ?? null, from),
       dashboard: clip((nation === 'US' ? items.dashboard : country?.charts) ?? null, from),
       flags, news: items.news ?? null, cycle: cycleOf(items['sector-rotation'], from),
-      seasonals: SEASONALS.map(([group, xs]) => ({
-        group, items: xs.map(([t, name]) => ({ symbol: t, name, ...(seasonalOf(body.assets?.[`price:${t}`]?.points ?? []) ?? { pending: true }) })),
-      })),
-      sectors: SECTORS.map(([t, name]) => {
-        const ms = monthStats(body.assets?.[`price:${t}`]?.points ?? []);
-        return { symbol: t, name, years: ms?.stats[0].n ?? null, months: ms?.stats ?? null };
-      }),
+      seasonals: body.seasonals ?? [], sectors: body.sectors ?? [],
       assets: ASSETS.map(([t, name]) => {
         const pts = body.assets?.[`price:${t}`]?.points ?? [];
         return { symbol: t, name, points: from === null ? pts : clipPoints(pts, from),
