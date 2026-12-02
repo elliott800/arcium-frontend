@@ -169,12 +169,14 @@ button.kind { cursor: pointer; }
 .monthTable td:first-child, .monthTable th:first-child { text-align: left; white-space: nowrap; }
 .monthTable td b { display: block; font-variant-numeric: tabular-nums; }
 .monthTable td small { color: #6b7685; font-variant-numeric: tabular-nums; }
-.upGood { background: #e6f4ea; }
-.upBad { background: #fdecea; }
+.upBest { background: #00703a; color: #fff; font-weight: 600; }
+.upGood { background: #bfe5cc; color: #0b4d2a; font-weight: 600; }
+.upBad { background: #f8c6c1; color: #7a1010; font-weight: 600; }
+.upWorst { background: #a8111a; color: #fff; font-weight: 600; }
 .monthHover { fill: #eef2f6; }
 .sectorTable td, .sectorTable th { padding: 2px 5px; }
 .sectorGroup { border-top: 2px solid #dde2e8; }
 .sectorName { vertical-align: top; text-align: left; min-width: 130px; }
 .sectorName b, .sectorName small { display: block; }
 .sectorName small { color: #6b7685; }
-.statName { color: #6b7685; white-space: nowrap; }
+.monthTable td.statName { color: #6b7685; white-space: nowrap; text-align: left; }

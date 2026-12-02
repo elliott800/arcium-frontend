@@ -649,6 +649,9 @@ function MonthChart({ it, year }: { it: SeasonalItem; year: number }) {
 
 // the sector funds' table: for each fund, its lowest, average and highest return and its share of up years, by month
 const SECTOR_STATS = [['min', 'Min'], ['mean', 'Avg'], ['max', 'Max'], ['up', 'Prob. up']] as const;
+// a month's share of up years (whole percent): over 67 dark green, 60–67 green, 33–40 red, 33 or under dark red
+const upClass = (p: number) => p > 67 ? m.upBest : p >= 60 ? m.upGood : p <= 33 ? m.upWorst : p <= 40 ? m.upBad : '';
+
 function SectorTable({ sectors }: { sectors: NonNullable<MacroData['sectors']> }) {
   return (
     <div className={m.tableWrap}><table className={`${m.table} ${m.monthTable} ${m.sectorTable}`}>
@@ -664,7 +667,7 @@ function SectorTable({ sectors }: { sectors: NonNullable<MacroData['sectors']> }
               if (!st) return <td key={mo}>–</td>;
               const v = st[k];
               return k === 'up'
-                ? <td key={mo} className={v >= 0.6 ? m.upGood : v <= 0.4 ? m.upBad : ''}>{Math.round(v * 100)}%</td>
+                ? <td key={mo} className={upClass(Math.round(v * 100))}>{Math.round(v * 100)}%</td>
                 : <td key={mo} className={k === 'mean' ? (v >= 0 ? m.greenText : m.redText) : m.muted}>{pctS(v)}</td>;
             })}
           </tr>
