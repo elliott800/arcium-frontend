@@ -102,3 +102,46 @@ textarea.wp-input { resize: vertical; width: 100%; font-family: ui-monospace, Co
 .fx-favs-menu button { background: none; border: 0; text-align: left; color: var(--text); font: inherit; font-size: 13px; padding: 7px 8px; border-radius: 6px; cursor: pointer; }
 .fx-favs-menu button:hover, .fx-favs-menu button:focus-visible { background: var(--accent-soft); outline: none; }
 .fx-favs-menu button.danger { color: var(--bad); }
+
+/* The engine portfolio (src/legacy/factory/EnginePortfolio.tsx): instruments with their models, a drop target */
+.ep { border: 1px solid var(--border); border-radius: 12px; background: var(--surface); padding: 10px; }
+.ep.over { border-color: var(--accent); background: var(--accent-soft); }
+.ep-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
+.ep-name, .ep-model { font: 600 13px var(--mono); color: var(--text); }
+.ep-count, .ep-saving, .ep-meta, .ep-hint, .ep-inherit { font-size: 12.5px; color: var(--muted); }
+.ep-find, .ep-view { background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 7px; padding: 4px 8px; font: inherit; font-size: 12.5px; }
+.ep-find { margin-left: auto; width: 140px; }
+.ep-all { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px dashed var(--border); border-radius: 8px; margin-bottom: 8px; font-size: 13px; }
+.ep-all.over { border-color: var(--accent); background: var(--accent-soft); }
+.ep-all-label { font-weight: 700; color: var(--muted); text-transform: uppercase; font-size: 11.5px; letter-spacing: .04em; }
+.ep-scroll { max-height: 340px; overflow-y: auto; border-radius: 8px; }
+.ep-table td { max-width: 260px; }
+.ep-table tr.over td { background: var(--accent-soft); }
+.ep-trained { display: block; font-size: 11.5px; color: var(--muted); margin-top: 2px; white-space: normal; }
+.fx-seg { display: inline-flex; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; }
+.fx-seg button { background: var(--surface); color: var(--text); border: 0; padding: 4px 10px; font: inherit; font-size: 12.5px; cursor: pointer; }
+.fx-seg button.on { background: var(--accent); color: var(--accent-ink); }
+
+/* The Engine Hangar (src/modules/factory/engines.tsx): mode, save/load, the NAV chart, the engine portfolio, and the
+   portfolio watchlist / model tracker tabs, stacked top to bottom */
+.eh { display: flex; flex-direction: column; gap: 12px; }
+.eh-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.eh-mode { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.eh-mode button { background: var(--surface); color: var(--text); border: 0; padding: 6px 18px; font: inherit; font-size: 14px; cursor: pointer; }
+.eh-mode button + button { border-left: 1px solid var(--border); }
+.eh-mode button.on { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.eh-box { border: 1px solid var(--border); border-radius: 12px; background: var(--surface); padding: 10px 12px; }
+.eh-title { font-size: 12.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); margin: 0 0 6px; }
+.eh-chart { position: relative; }
+.eh-chart svg { display: block; width: 100%; height: auto; }
+.eh-chart .grid { stroke: #eef0f3; }
+.eh-chart .axis { fill: var(--muted); font-size: 11px; }
+.eh-tip { position: absolute; top: 4px; pointer-events: none; background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+  padding: 6px 9px; font-size: 12px; box-shadow: 0 4px 14px rgba(0, 0, 0, .08); white-space: nowrap; }
+.eh-tip b { font-variant-numeric: tabular-nums; }
+.eh-legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12.5px; color: var(--text); margin-top: 4px; }
+.eh-legend i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
+.eh-tabs { display: flex; gap: 6px; margin-bottom: 8px; }
+.eh-tabs button { background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 6px 14px; font: inherit; font-size: 13px; cursor: pointer; }
+.eh-tabs button.on { border-color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+.eh-managers > .fx-favs, .eh-managers > .wp { position: static; max-height: 560px; }
