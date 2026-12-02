@@ -28,8 +28,8 @@ type Pt = [number, number];
 interface MacroBody {
   asof?: string; items?: Record<string, Record<string, unknown>>; assets?: Record<string, { points?: Pt[] }>;
 }
-// the Cycle tab's seasonal charts and sector table are worked out by the midend once a day (00:00 Rome) and stored there
-// (arcium_midend api/seasonals.py, GET /v1/macro/snapshot/seasonals); this route only passes them on
+// the Cycle tab's seasonal charts and sector table are recorded once a day (00:00 Rome) by the Data Hub bot (key
+// seasonaltable, in the warehouse) and laid out by the midend (GET /v1/macro/snapshot/seasonals); this route only passes them on
 
 // the Cycle tab's cross-asset chart: stocks, high yield, commodities and the dollar
 const ASSETS = [['SPY', 'Stocks SPY'], ['JNK', 'High yield JNK'], ['DBC', 'Commodities DBC'], ['UUP', 'Dollar UUP']] as const;
@@ -85,7 +85,7 @@ async function fetchItem(id: string): Promise<ItemData | PricesData> {
     const [r, snap] = await Promise.all([get(`/v1/points?parts=${parts}`), get('/v1/macro/snapshot/seasonals')]);
     if (!r.ok) throw new Error(`The Data Hub API answered ${r.status}.`);
     const pts = ((await r.json()) as { points?: Record<string, { points?: Pt[] }> }).points ?? {};
-    // before the first build (404) the tab shows its seasonals as pending; another failure is an error
+    // before the bot's first rows (404) the tab shows its seasonals as pending; another failure is an error
     if (!snap.ok && snap.status !== 404) throw new Error(`The Data Hub API answered ${snap.status} for the seasonals.`);
     const sd = snap.ok ? ((await snap.json()) as { built_at?: string; data?: { seasonals?: unknown; sectors?: unknown } }) : null;
     return {
