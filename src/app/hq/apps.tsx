@@ -10,6 +10,7 @@ import Link from 'next/link';
 import s from './hq.module.css';
 import UsMacro from './UsMacro';
 import Account from './Account';
+import EngineHangar from './EngineHangar';
 
 export interface AppDef {
   id: string; title: string; summary: string; Body?: () => React.ReactNode;
@@ -100,6 +101,8 @@ const SERVICES: AppDef[] = [
   { id: 'discordhub', title: 'Discord Hub', summary: 'The Arcium Discord.', Body: DiscordHub },
   { id: 'us-macro', title: 'Macro', summary: 'US and global macro: charts, factors and the crisis flags of every nation.', Body: UsMacro,
     size: { w: 1120, h: 680 } },
+  { id: 'engine-hangar', title: 'Engine Hangar', summary: 'Engines: live or simulated, their NAV, and the portfolio and models each trades.',
+    Body: EngineHangar, size: { w: 1100, h: 760 } },
   ...([
     ['factory', 'Factory', 'Machines, silos, engines, the optimizer, models and portfolios.'],
     ['fusion', 'Fusion Analysis', 'Macro analysis and the Fusion modules.'],
