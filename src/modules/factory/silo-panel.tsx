@@ -347,7 +347,8 @@ export default function SiloPanel() {
     if (training) { window.alert(`Deactivate ${name} before removing a stack.`); return; }
     const n = counts[rate] ?? 0;
     if (!window.confirm(`${leftovers.includes(rate) ? 'Purge what is left of' : 'Remove'} the ${rate} stack of ${name}?\n\nOf its ${n} model${n === 1 ? '' : 's'}, those with an out-of-sample Sharpe above 0 migrate into ${name}'s own catalog; the rest are purged, with any engine assignments to them. A backup is kept on the machine.`)) return;
-    void command('silo_stack', { action: 'remove', silo: name, rate }, `Removing the ${rate} stack: migrating its keepers and purging the rest.`);
+    void command('silo_stack', { action: leftovers.includes(rate) ? 'purge' : 'remove', silo: name, rate },
+      `${leftovers.includes(rate) ? 'Purging' : 'Removing'} the ${rate} stack: migrating its keepers and purging the rest.`);
   }
   function addStack() {
     if (!newRate) return;
