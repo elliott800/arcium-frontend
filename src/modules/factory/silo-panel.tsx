@@ -176,7 +176,8 @@ function SettingsTab({ trader, optimizer, canEdit, send }: {
       <label key={id} className="sp-field">
         <span>{label(k)}{id in edits && <b className="sp-changed"> · changed</b>}</span>
         {bool ? (
-          <select className="m-input" disabled={!canEdit} value={text === 'true' ? 'true' : 'false'} onChange={e => set(e.target.value)}>
+          <select className="m-input" disabled={!canEdit} value={text === 'true' || text === 'false' ? text : ''} onChange={e => set(e.target.value)}>
+            {text !== 'true' && text !== 'false' && <option value="">default</option>}
             <option value="true">on</option><option value="false">off</option>
           </select>
         ) : CHOICES[k] ? (
