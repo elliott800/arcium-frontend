@@ -77,9 +77,12 @@ function seasonalOf(pts: Pt[]) {
     return end && prev ? end[1] / prev[1] - 1 : null;
   });
   const lastMonth = new Date(pts[pts.length - 1][0]).getUTCMonth();
+  const now = new Date();
+  // the month still running (to date); -1 once the latest close is in an earlier month than today's
+  const partial = lastMonth === now.getUTCMonth() && year === now.getUTCFullYear() ? lastMonth : -1;
   const done = thisYear.filter((v): v is number => v !== null);
   return {
-    years: stats[0].n, months: stats, thisYear, partial: lastMonth,
+    years: stats[0].n, months: stats, thisYear, partial,
     ytd: done.length ? done.reduce((a, r) => a * (1 + r), 1) - 1 : null,
     avgYtd: stats.slice(0, lastMonth + 1).reduce((a, s) => a * (1 + s.mean), 1) - 1,
   };

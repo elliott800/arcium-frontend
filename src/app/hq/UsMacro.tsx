@@ -729,7 +729,9 @@ function Cycle({ data, assets, seasonals, sectors }: {
     <>
     <section>
       <h3 className={m.h3}>Business cycle phase benchmarks, indexed (100 = start of the window)</h3>
-      <LineChart lines={lines} />
+      <div className={m.chartGrid}>
+        <figure className={m.figure}><figcaption>Phase benchmarks, indexed</figcaption><LineChart lines={lines} /></figure>
+      </div>
       <div className={m.tableWrap}><table className={m.table}>
         <thead><tr><th>Phase bench</th><th>Sector funds</th><th>Indexed</th><th>13 weeks</th><th>52 weeks</th></tr></thead>
         <tbody>{rows.map(r => (
@@ -761,7 +763,9 @@ function Assets({ assets }: { assets: NonNullable<MacroData['assets']> }) {
   return (
     <section>
       <h3 className={m.h3}>Cross-asset index: stocks, high yield, commodities, dollar (100 = start of the window)</h3>
-      <LineChart lines={lines} />
+      <div className={m.chartGrid}>
+        <figure className={m.figure}><figcaption>Cross-asset index</figcaption><LineChart lines={lines} /></figure>
+      </div>
       <div className={m.tableWrap}><table className={m.table}>
         <thead><tr><th>Asset</th><th>Fund</th><th>Indexed</th><th>13 weeks</th><th>52 weeks</th></tr></thead>
         <tbody>{assets.map((a, i) => {
