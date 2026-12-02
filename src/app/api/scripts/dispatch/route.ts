@@ -7,6 +7,8 @@ import { getScriptHandler, queuePendingScript } from '@/lib/db';
 import type { DispatchResponse, DispatchErrorResponse } from '@/lib/api-types';
 import { requireUser, userFlags } from '@/lib/auth';
 
+const ADMIN_COMMANDS = new Set(['silo_stack', 'silo_settings']);
+
 export async function POST(req: NextRequest) {
   const user = await requireUser(req);
   if (user instanceof NextResponse) return user;
@@ -14,6 +16,10 @@ export async function POST(req: NextRequest) {
   const username = user.username;
 
   let resolvedPath: string | undefined;
+  // commands that change a silo on the machine (its stacks, purging their catalogs, or its settings): the owner only
+  if (command && ADMIN_COMMANDS.has(String(command)) && user.role !== 'admin') {
+    return NextResponse.json<DispatchErrorResponse>({ error: 'Only the owner changes silos.' }, { status: 403 });
+  }
   if (command) {
     const handler = await getScriptHandler(command as string);
     if (!handler) {

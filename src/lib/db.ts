@@ -895,6 +895,8 @@ async function runInitSchemaDDL(p: Pool): Promise<void> {
     ['update_silo_settings', 'controller/scripts/update_silo_settings.py', 'Write a silo trader/optimizer settings file and propagate to stacks'],
     ['update_seed_content', 'controller/scripts/update_seed_content.py', 'Upload files into a silo seed subfolder'],
     ['apply_watchlist',     'controller/scripts/apply_watchlist.py',      'Apply a watchlist of instruments as the engine portfolio'],
+    ['silo_stack',          'controller/scripts/silo_stack.py',           "Add a silo's time-interval stack, or remove one (keepers migrate to the silo, the rest is purged)"],
+    ['silo_settings',       'controller/scripts/silo_settings.py',        "Merge settings into a silo's scope, inherited by all its stacks"],
     ['build_silo',           'manager/utlities/build_silo.py',           'Build silos from seed folders'],
     ['sync_silo',            'manager/utlities/sync_silo.py',            'Sync seed/silo files and analyze results'],
     ['reset_catalogs',       'manager/utlities/reset_catalogs.py',       'Reset or inspect silo catalogs'],
