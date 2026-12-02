@@ -12,6 +12,7 @@ import UsMacro from './UsMacro';
 import Account from './Account';
 import EngineHangar from './EngineHangar';
 import SiloPanel from './SiloPanel';
+import DataHubWindow from './DataHubWindow';
 
 export interface AppDef {
   id: string; title: string; summary: string; Body?: () => React.ReactNode;
@@ -76,16 +77,6 @@ function placeholder(title: string, what: string) {
   };
 }
 
-function DataHub() {
-  return (
-    <div className={s.prose}>
-      <h1>Data Hub</h1>
-      <p>Recording lists, sources and every recorded stream.</p>
-      <p className={s.muted}>Being rebuilt for this workspace. For now: <Link href="/datahub">open the current Data Hub</Link>.</p>
-    </div>
-  );
-}
-
 function DiscordHub() {
   return (
     <div className={s.prose}>
@@ -98,7 +89,7 @@ function DiscordHub() {
 }
 
 const SERVICES: AppDef[] = [
-  { id: 'datahub', title: 'Data Hub', summary: 'Recording lists and recorded streams.', Body: DataHub },
+  { id: 'datahub', title: 'Data Hub', summary: 'Recording lists and recorded streams.', Body: DataHubWindow, size: { w: 1100, h: 720 } },
   { id: 'discordhub', title: 'Discord Hub', summary: 'The Arcium Discord.', Body: DiscordHub },
   { id: 'us-macro', title: 'Macro', summary: 'US and global macro: charts, factors and the crisis flags of every nation.', Body: UsMacro,
     size: { w: 1120, h: 680 } },
