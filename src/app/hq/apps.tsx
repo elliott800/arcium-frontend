@@ -29,6 +29,17 @@ function DiscordHub() {
   );
 }
 
+// The Trade Desk: placing and managing trades across the brokers. Not built yet.
+function TradeDesk() {
+  return (
+    <div className={s.prose}>
+      <h1>Trade Desk</h1>
+      <p>Place and manage trades across your brokers.</p>
+      <p className={s.muted}>Being built for this workspace.</p>
+    </div>
+  );
+}
+
 const SERVICES: AppDef[] = [
   { id: 'datahub', title: 'Data Hub', summary: 'Recording lists and recorded streams.', Body: DataHubWindow, size: { w: 1100, h: 720 } },
   { id: 'discordhub', title: 'Discord Hub', summary: 'The Arcium Discord.', Body: DiscordHub },
@@ -38,6 +49,7 @@ const SERVICES: AppDef[] = [
     Body: EngineHangar, size: { w: 1100, h: 760 } },
   { id: 'silo', title: 'Optimization Silo', summary: "A silo's time-interval stacks, settings and mixer, over its catalog.",
     Body: SiloPanel, size: { w: 1100, h: 760 } },
+  { id: 'tradedesk', title: 'Trade Desk', summary: 'Place and manage trades across your brokers.', Body: TradeDesk },
   { id: 'account', title: 'Account', summary: 'Your account, sign-in and passkeys.', Body: Account, size: { w: 520, h: 420 } },
 ];
 
