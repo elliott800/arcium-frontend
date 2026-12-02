@@ -98,7 +98,7 @@ button.kind { cursor: pointer; }
 .note { max-width: 260px; overflow: hidden; text-overflow: ellipsis; font-size: 11px; }
 
 /* charts */
-.chartGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 10px; }
+.chartGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(max(320px, calc((100% - 20px) / 3)), 1fr)); gap: 10px; }
 .figure { margin: 0; padding: 8px 10px; background: #fff; border: 1px solid #dde2e8; border-radius: 6px; }
 .figure figcaption { margin-bottom: 4px; font-size: 13px; font-weight: 600; }
 .chartWrap { display: flex; flex-direction: column; gap: 4px; }
@@ -180,3 +180,4 @@ button.kind { cursor: pointer; }
 .sectorName b, .sectorName small { display: block; }
 .sectorName small { color: #6b7685; }
 .monthTable td.statName { color: #6b7685; white-space: nowrap; text-align: left; }
+.legend i.barSwatch { width: 10px; height: 10px; border-radius: 2px; }

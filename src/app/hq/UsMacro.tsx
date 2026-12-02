@@ -582,66 +582,71 @@ function changeOver(pts: Pt[], ms: number): number | null {
 const MONTHS = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
 const pctS = (v: number | null | undefined, d = 1) =>
   (v === null || v === undefined ? '–' : `${v >= 0 ? '+' : ''}${(v * 100).toFixed(d)}%`);
-// a seasonal chart: each month's average return (line) inside its 2-sigma band (shaded), and this year's return in each
-// month so far (the current month, to date, as an open dot); one value axis in %, hover a month for its numbers
-const AVG_C = COLORS[0], YEAR_C = COLORS[1];
+// a seasonal chart as side-by-side bars for each month: the average return (dark green up, red down) with its 2-sigma
+// band as a whisker, and this year's return (dark blue up, light orange down; the current month, to date, outlined);
+// one value axis in %, hover a month for its numbers
+const AVG_UP = '#0b6b38', AVG_DN = '#c62828', CUR_UP = '#1f3f8f', CUR_DN = '#f5b36b';
 function MonthChart({ it, year }: { it: SeasonalItem; year: number }) {
   const [hover, setHover] = useState<number | null>(null);
   const ms = it.months!, ty = it.thisYear ?? [];
   const W = 640, H = 230, L = 52, R = 14, T = 12, B = 26;
   const sc = scaleOf([0, ...ms.flatMap(s => [s.mean + 2 * s.std, s.mean - 2 * s.std]), ...ty.filter((v): v is number => v !== null)]
     .map(v => v * 100));
-  const bw = (W - L - R) / 12;
-  const x = (mo: number) => L + bw * (mo + 0.5);
+  const bw = (W - L - R) / 12, gap = 2, barW = (bw - 10 - gap) / 2;
   const y = (v: number) => T + (1 - (v * 100 - sc.lo) / (sc.hi - sc.lo)) * (H - T - B);
-  const upper = ms.map((s, mo) => `${x(mo).toFixed(1)},${y(s.mean + 2 * s.std).toFixed(1)}`);
-  const lower = ms.map((s, mo) => `${x(mo).toFixed(1)},${y(s.mean - 2 * s.std).toFixed(1)}`).reverse();
-  const band = `M${upper.join(' L')} L${lower.join(' L')} Z`;
-  const yr = ty.map((v, mo) => [mo, v] as const).filter((p): p is readonly [number, number] => p[1] !== null);
+  const bar = (x0: number, v: number, fill: string, partial = false) => {
+    const y0 = y(0), y1 = y(v);
+    return <rect x={x0} y={Math.min(y0, y1)} width={barW} height={Math.max(1, Math.abs(y1 - y0))} rx={2}
+      fill={partial ? '#fff' : fill} stroke={partial ? fill : 'none'} strokeWidth={partial ? 1.5 : 0} strokeDasharray={partial ? '3 2' : undefined} />;
+  };
   const h = hover !== null ? ms[hover] : null;
   return (
     <div className={m.chartWrap}>
       <div className={m.panel}>
         <svg className={m.chart} viewBox={`0 0 ${W} ${H}`} onPointerLeave={() => setHover(null)} role="img"
-          aria-label={`${it.name}: average monthly return with a 2-sigma band, and ${year} by month`}>
+          aria-label={`${it.name}: average monthly return with a 2-sigma band, and ${year} by month, as bars`}>
           {sc.ticks.map(v => (
             <g key={v}>
               <line x1={L} x2={W - R} y1={y(v / 100)} y2={y(v / 100)} className={v === 0 ? m.zero : m.grid} />
               <text x={L - 8} y={y(v / 100) + 4} textAnchor="end" className={m.axis}>{`${+v.toFixed(1)}%`}</text>
             </g>
           ))}
-          {MONTHS.map((mo, i) => <text key={mo} x={x(i)} y={H - 8} textAnchor="middle" className={m.axis}>{mo}</text>)}
+          {MONTHS.map((mo, i) => <text key={mo} x={L + bw * (i + 0.5)} y={H - 8} textAnchor="middle" className={m.axis}>{mo}</text>)}
           {hover !== null && <rect x={L + bw * hover} y={T} width={bw} height={H - T - B} className={m.monthHover} />}
-          <path d={band} fill={AVG_C} fillOpacity={0.1} stroke={AVG_C} strokeOpacity={0.35} strokeWidth={1} strokeDasharray="4 3" />
-          <polyline fill="none" stroke={AVG_C} strokeWidth={2} strokeLinejoin="round"
-            points={ms.map((s, mo) => `${x(mo).toFixed(1)},${y(s.mean).toFixed(1)}`).join(' ')} />
-          {ms.map((s, mo) => <circle key={mo} cx={x(mo)} cy={y(s.mean)} r={3} fill={AVG_C} className={m.dot} />)}
-          {yr.length > 1 && <polyline fill="none" stroke={YEAR_C} strokeWidth={2} strokeLinejoin="round"
-            points={yr.map(([mo, v]) => `${x(mo).toFixed(1)},${y(v).toFixed(1)}`).join(' ')} />}
-          {yr.map(([mo, v]) => (
-            <circle key={mo} cx={x(mo)} cy={y(v)} r={4.5}
-              fill={mo === it.partial ? '#fff' : YEAR_C} stroke={mo === it.partial ? YEAR_C : '#fff'} strokeWidth={2} />
-          ))}
+          {ms.map((s, mo) => {
+            const xa = L + bw * mo + 5, xc = xa + barW + gap, v = ty[mo];
+            const cx = xa + barW / 2;
+            return (
+              <g key={mo}>
+                {bar(xa, s.mean, s.mean >= 0 ? AVG_UP : AVG_DN)}
+                <line x1={cx} x2={cx} y1={y(s.mean + 2 * s.std)} y2={y(s.mean - 2 * s.std)} stroke="#4a5566" strokeWidth={1} />
+                <line x1={cx - 3} x2={cx + 3} y1={y(s.mean + 2 * s.std)} y2={y(s.mean + 2 * s.std)} stroke="#4a5566" strokeWidth={1} />
+                <line x1={cx - 3} x2={cx + 3} y1={y(s.mean - 2 * s.std)} y2={y(s.mean - 2 * s.std)} stroke="#4a5566" strokeWidth={1} />
+                {v !== null && v !== undefined && bar(xc, v, v >= 0 ? CUR_UP : CUR_DN, mo === it.partial)}
+              </g>
+            );
+          })}
           {MONTHS.map((mo, i) => (
             <rect key={mo} x={L + bw * i} y={T} width={bw} height={H - T - B} fill="transparent" onPointerEnter={() => setHover(i)} />
           ))}
         </svg>
         {h && hover !== null && (
-          <div className={m.tip} style={{ left: `${Math.min(70, (x(hover) / W) * 100)}%` }}>
+          <div className={m.tip} style={{ left: `${Math.min(70, ((L + bw * (hover + 0.5)) / W) * 100)}%` }}>
             <div className={m.tipDate}>{MONTHS[hover]} · {h.n} years</div>
-            <div className={m.tipRow}><i style={{ background: AVG_C }} /><span>Average</span><b>{pctS(h.mean, 2)}</b></div>
+            <div className={m.tipRow}><i style={{ background: h.mean >= 0 ? AVG_UP : AVG_DN }} /><span>Average</span><b>{pctS(h.mean, 2)}</b></div>
             <div className={m.tipRow}><span>±2σ band</span><b>{pctS(h.mean - 2 * h.std)} to {pctS(h.mean + 2 * h.std)}</b></div>
             <div className={m.tipRow}><span>Range</span><b>{pctS(h.min)} to {pctS(h.max)}</b></div>
-            <div className={m.tipRow}><i style={{ background: YEAR_C }} /><span>{year}{hover === it.partial ? ' (to date)' : ''}</span>
+            <div className={m.tipRow}><i style={{ background: (ty[hover] ?? 0) >= 0 ? CUR_UP : CUR_DN }} />
+              <span>{year}{hover === it.partial ? ' (to date)' : ''}</span>
               <b>{ty[hover] === null || ty[hover] === undefined ? '–' : pctS(ty[hover], 2)}</b></div>
             <div className={m.tipRow}><span>Up</span><b>{Math.round(h.up * 100)}% of years</b></div>
           </div>
         )}
       </div>
       <div className={m.legend}>
-        <span><i style={{ background: AVG_C }} />Average month ({it.years}y)</span>
-        <span><i style={{ background: AVG_C, opacity: 0.25 }} />±2σ band</span>
-        <span><i style={{ background: YEAR_C }} />{year} by month</span>
+        <span><i className={m.barSwatch} style={{ background: AVG_UP }} /><i className={m.barSwatch} style={{ background: AVG_DN }} />Average month ({it.years}y), up / down</span>
+        <span>┆ ±2σ band</span>
+        <span><i className={m.barSwatch} style={{ background: CUR_UP }} /><i className={m.barSwatch} style={{ background: CUR_DN }} />{year}, up / down (current month outlined)</span>
       </div>
     </div>
   );
