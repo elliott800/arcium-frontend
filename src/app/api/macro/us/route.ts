@@ -27,66 +27,9 @@ const NATION = /^[A-Z]{2,8}$/;
 type Pt = [number, number];
 interface MacroBody {
   asof?: string; items?: Record<string, Record<string, unknown>>; assets?: Record<string, { points?: Pt[] }>;
-  seasonals?: unknown; sectors?: unknown;     // worked out once per rebuild
 }
-// the Cycle tab's seasonals: each instrument's year so far against its seasonal year (charts with a 2-sigma band and a
-// monthly table), and the sector funds' monthly seasonals (tables only)
-const SEASONALS = [
-  ['Airlines', [['AAL', 'American Airlines'], ['DAL', 'Delta Air Lines'], ['UAL', 'United Airlines']]],
-  ['Cruise lines', [['CCL', 'Carnival'], ['RCL', 'Royal Caribbean'], ['NCLH', 'Norwegian Cruise Line']]],
-  ['Energy and metals', [['CL=F', 'Crude oil (WTI)'], ['NG=F', 'Natural gas'], ['RB=F', 'Gasoline (RBOB)'],
-    ['HO=F', 'Heating oil'], ['HG=F', 'Copper']]],
-] as const;
-const SECTORS = [['SPY', 'S&P 500'], ['XLY', 'Consumer discretionary'], ['XLK', 'Technology'], ['XLC', 'Communication'],
-  ['XLF', 'Financials'], ['XLI', 'Industrials'], ['XLB', 'Materials'], ['XLE', 'Energy'], ['XLRE', 'Real estate'],
-  ['XLU', 'Utilities'], ['XLV', 'Health care'], ['XLP', 'Consumer staples']] as const;
-const SEASONAL_SYMBOLS = [...SEASONALS.flatMap(([, xs]) => xs.map(([s]) => s)), ...SECTORS.map(([s]) => s)];
-
-interface MonthStat { up: number; mean: number; std: number; min: number; max: number; n: number }
-// Monthly stats over every completed year (the seasonals bot's method): for each calendar month the share of up years,
-// the average, standard deviation, lowest and highest return
-function monthStats(pts: Pt[]): { stats: MonthStat[]; year: number; ends: Map<string, Pt> } | null {
-  if (pts.length < 300) return null;
-  const year = new Date(pts[pts.length - 1][0]).getUTCFullYear();
-  const ends = new Map<string, Pt>();                // year-month -> that month's last close
-  for (const p of pts) { const d = new Date(p[0]); ends.set(`${d.getUTCFullYear()}-${d.getUTCMonth()}`, p); }
-  const keys = [...ends.keys()];
-  const by: number[][] = Array.from({ length: 12 }, () => []);
-  for (let i = 1; i < keys.length; i++) {
-    const [y, mo] = keys[i].split('-').map(Number);
-    if (y >= year) continue;                         // completed years only
-    by[mo].push(ends.get(keys[i])![1] / ends.get(keys[i - 1])![1] - 1);
-  }
-  if (by.some(r => r.length < 2)) return null;
-  const stats = by.map(r => {
-    const mean = r.reduce((a, b) => a + b, 0) / r.length;
-    const std = Math.sqrt(r.reduce((a, b) => a + (b - mean) ** 2, 0) / (r.length - 1));
-    return { up: r.filter(x => x > 0).length / r.length, mean, std, min: Math.min(...r), max: Math.max(...r), n: r.length };
-  });
-  return { stats, year, ends };
-}
-
-// Each month's average return with its 2-sigma band, and this year's return in each month so far (the current month to
-// its latest close; months not reached are null)
-function seasonalOf(pts: Pt[]) {
-  const ms = monthStats(pts);
-  if (!ms) return null;
-  const { stats, year, ends } = ms;
-  const thisYear: (number | null)[] = stats.map((_, mo) => {
-    const end = ends.get(`${year}-${mo}`), prev = ends.get(mo === 0 ? `${year - 1}-11` : `${year}-${mo - 1}`);
-    return end && prev ? end[1] / prev[1] - 1 : null;
-  });
-  const lastMonth = new Date(pts[pts.length - 1][0]).getUTCMonth();
-  const now = new Date();
-  // the month still running (to date); -1 once the latest close is in an earlier month than today's
-  const partial = lastMonth === now.getUTCMonth() && year === now.getUTCFullYear() ? lastMonth : -1;
-  const done = thisYear.filter((v): v is number => v !== null);
-  return {
-    years: stats[0].n, months: stats, thisYear, partial,
-    ytd: done.length ? done.reduce((a, r) => a * (1 + r), 1) - 1 : null,
-    avgYtd: stats.slice(0, lastMonth + 1).reduce((a, s) => a * (1 + s.mean), 1) - 1,
-  };
-}
+// the Cycle tab's seasonal charts and sector table are worked out by the midend once a day (00:00 Rome) and stored there
+// (arcium_midend api/seasonals.py, GET /v1/macro/snapshot/seasonals); this route only passes them on
 
 // the Cycle tab's cross-asset chart: stocks, high yield, commodities and the dollar
 const ASSETS = [['SPY', 'Stocks SPY'], ['JNK', 'High yield JNK'], ['DBC', 'Commodities DBC'], ['UUP', 'Dollar UUP']] as const;
@@ -129,7 +72,7 @@ const CACHE_DIR = process.env.MACRO_CACHE_DIR
 const cacheFile = (id: string) => join(CACHE_DIR, `${id.replace(/[^A-Za-z0-9._-]/g, '_')}.json`);
 
 interface ItemData { asof: string | null; item: Record<string, unknown> | null }
-interface PricesData { assets: Record<string, { points: Pt[] }>; seasonals: unknown; sectors: unknown }
+interface PricesData { assets: Record<string, { points: Pt[] }>; seasonals: unknown; sectors: unknown; seasonalsBuilt: string | null }
 
 async function fetchItem(id: string): Promise<ItemData | PricesData> {
   const base = (process.env.DATAHUB_API_URL ?? '').replace(/\/+$/, '');
@@ -137,21 +80,17 @@ async function fetchItem(id: string): Promise<ItemData | PricesData> {
   const get = (path: string) => fetch(`${base}${path}`, {
     headers: { 'X-Midend-Key': process.env.MIDEND_SECRET ?? '' }, cache: 'no-store',
   });
-  if (id === 'prices') {                 // the Cycle tab's prices, summarised once: seasonals, sector table, cross-asset
-    const parts = [...ASSETS.map(([t]) => t), ...SEASONAL_SYMBOLS].map(t => `price:${encodeURIComponent(t)}`).join(',');
-    const r = await get(`/v1/points?parts=${parts}`);
+  if (id === 'prices') {                 // the Cycle tab: the cross-asset lines, and the midend's seasonals snapshot
+    const parts = ASSETS.map(([t]) => `price:${encodeURIComponent(t)}`).join(',');
+    const [r, snap] = await Promise.all([get(`/v1/points?parts=${parts}`), get('/v1/macro/snapshot/seasonals')]);
     if (!r.ok) throw new Error(`The Data Hub API answered ${r.status}.`);
     const pts = ((await r.json()) as { points?: Record<string, { points?: Pt[] }> }).points ?? {};
-    const price = (t: string) => pts[`price:${t}`]?.points ?? [];
+    // before the first build (404) the tab shows its seasonals as pending; another failure is an error
+    if (!snap.ok && snap.status !== 404) throw new Error(`The Data Hub API answered ${snap.status} for the seasonals.`);
+    const sd = snap.ok ? ((await snap.json()) as { built_at?: string; data?: { seasonals?: unknown; sectors?: unknown } }) : null;
     return {
-      assets: Object.fromEntries(ASSETS.map(([t]) => [t, { points: price(t) }])),
-      seasonals: SEASONALS.map(([group, xs]) => ({
-        group, items: xs.map(([t, name]) => ({ symbol: t, name, ...(seasonalOf(price(t)) ?? { pending: true }) })),
-      })),
-      sectors: SECTORS.map(([t, name]) => {
-        const ms = monthStats(price(t));
-        return { symbol: t, name, years: ms?.stats[0].n ?? null, months: ms?.stats ?? null };
-      }),
+      assets: Object.fromEntries(ASSETS.map(([t]) => [t, { points: pts[`price:${t}`]?.points ?? [] }])),
+      seasonals: sd?.data?.seasonals ?? [], sectors: sd?.data?.sectors ?? [], seasonalsBuilt: sd?.built_at ?? null,
     };
   }
   const r = await get(`/v1/macro/data?ids=${encodeURIComponent(id)}`);
@@ -292,7 +231,7 @@ export async function GET(req: NextRequest) {
       factors: view === 'factors' ? clip((nation === 'US' ? mine : mine?.factors) ?? null, from) : null,
       dashboard: view === 'charts' ? clip((nation === 'US' ? mine : mine?.charts) ?? null, from) : null,
       cycle: view === 'cycle' ? cycleOf(it('sector-rotation'), from) : null,
-      seasonals: prices?.seasonals ?? [], sectors: prices?.sectors ?? [],
+      seasonals: prices?.seasonals ?? [], sectors: prices?.sectors ?? [], seasonalsBuilt: prices?.seasonalsBuilt ?? null,
       assets: prices ? ASSETS.map(([t, name]) => {
         const pts = prices.assets[t]?.points ?? [];
         return { symbol: t, name, points: window_(pts, from),
