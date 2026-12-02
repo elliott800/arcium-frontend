@@ -111,11 +111,14 @@ export const FACTORY = [
         await t.click('[data-machine] button:has-text("Report now")', [['POST', /^\/api\/admin\/machines\/control$/]]);   // mocked
       }
     } },
-  { id: 'factory.engines-cards', area: 'Factory', name: 'Engine Hangar shows a simulated and a practice-live engine per silo',
+  { id: 'factory.engines-cards', area: 'Factory', name: 'Engine Hangar switches Live / Simulated and shows the engine portfolio',
     run: async t => {
       await t.goto('/w/factory.engines', [['GET', /^\/api\/machines\/status$/]]);
-      await t.page.waitForSelector('[data-engine], .m-empty', { timeout: 30000 });
-      if (await t.page.$('[data-engine]')) { await t.count('[data-engine$="/sim"]', 1); await t.count('[data-engine$="/live"]', 1); }
+      await t.page.waitForSelector('[aria-label="Engine mode"], .m-empty', { timeout: 30000 });
+      if (await t.page.$('[aria-label="Engine mode"]')) {
+        await t.count('[aria-label="Engine mode"] button', 2);
+        await t.see('[aria-label="Engine portfolio"]', 'engine portfolio');
+      }
     } },
   { id: 'factory.silos-detail', area: 'Factory', name: "Silos lists the silos and shows the first one's settings",
     run: async t => {

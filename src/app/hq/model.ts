@@ -24,11 +24,11 @@ export const view = (tabs: string[] = [], locked = false): View => ({ kind: 'vie
 export const split = (dir: 'row' | 'col', children: Node[], sizes?: number[]): Split =>
   ({ kind: 'split', id: uid(), dir, children, sizes: sizes ?? children.map(() => 1 / children.length) });
 
-/** The Home workspace, Arcium's preset and the default one: the welcome on the left, the Data Hub and the Discord Hub
+/** The Home workspace, Arcium's preset and the default one: Macro on the left, the Data Hub and the Discord Hub
  *  stacked on the right. HOME_VERSION goes up when it changes, so a saved Home from before is replaced by it. */
-export const HOME_VERSION = 2;
+export const HOME_VERSION = 3;
 export const homeSpace = (): Space => ({
-  root: split('row', [view(['welcome']), split('col', [view(['datahub']), view(['discordhub'])])], [0.6, 0.4]),
+  root: split('row', [view(['us-macro']), split('col', [view(['datahub']), view(['discordhub'])])], [0.6, 0.4]),
   floating: [], locked: false,
 });
 export const blankSpace = (): Space => ({ root: view(), floating: [], locked: false });
