@@ -582,10 +582,10 @@ function changeOver(pts: Pt[], ms: number): number | null {
 const MONTHS = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
 const pctS = (v: number | null | undefined, d = 1) =>
   (v === null || v === undefined ? '–' : `${v >= 0 ? '+' : ''}${(v * 100).toFixed(d)}%`);
-// a seasonal chart as side-by-side bars for each month: the average return (dark green up, red down) with its 2-sigma
-// band as a whisker, and this year's return (dark blue up, light orange down; the current month, to date, outlined);
+// a seasonal chart as side-by-side bars for each month: the average return (dark green up, red down) and this year's
+// return (light orange up, dark blue down; the current month, to date, outlined), over the average's 2-sigma band in grey;
 // one value axis in %, hover a month for its numbers
-const AVG_UP = '#0b6b38', AVG_DN = '#c62828', CUR_UP = '#1f3f8f', CUR_DN = '#f5b36b';
+const AVG_UP = '#0b6b38', AVG_DN = '#c62828', CUR_UP = '#f5a54a', CUR_DN = '#1f3f8f', BAND = '#8a94a0';
 function MonthChart({ it, year }: { it: SeasonalItem; year: number }) {
   const [hover, setHover] = useState<number | null>(null);
   const ms = it.months!, ty = it.thisYear ?? [];
@@ -599,12 +599,16 @@ function MonthChart({ it, year }: { it: SeasonalItem; year: number }) {
     return <rect x={x0} y={Math.min(y0, y1)} width={barW} height={Math.max(1, Math.abs(y1 - y0))} rx={2}
       fill={partial ? '#fff' : fill} stroke={partial ? fill : 'none'} strokeWidth={partial ? 1.5 : 0} strokeDasharray={partial ? '3 2' : undefined} />;
   };
+  // the 2-sigma band, stepped across each month so it reads as a shaded range behind the bars
+  const upper = ms.flatMap((s, mo) => [`${L + bw * mo},${y(s.mean + 2 * s.std).toFixed(1)}`, `${L + bw * (mo + 1)},${y(s.mean + 2 * s.std).toFixed(1)}`]);
+  const lower = ms.flatMap((s, mo) => [`${L + bw * mo},${y(s.mean - 2 * s.std).toFixed(1)}`, `${L + bw * (mo + 1)},${y(s.mean - 2 * s.std).toFixed(1)}`]).reverse();
+  const band = `M${upper.join(' L')} L${lower.join(' L')} Z`;
   const h = hover !== null ? ms[hover] : null;
   return (
     <div className={m.chartWrap}>
       <div className={m.panel}>
         <svg className={m.chart} viewBox={`0 0 ${W} ${H}`} onPointerLeave={() => setHover(null)} role="img"
-          aria-label={`${it.name}: average monthly return with a 2-sigma band, and ${year} by month, as bars`}>
+          aria-label={`${it.name}: average monthly return and ${year} by month, as bars, over the average's 2-sigma band`}>
           {sc.ticks.map(v => (
             <g key={v}>
               <line x1={L} x2={W - R} y1={y(v / 100)} y2={y(v / 100)} className={v === 0 ? m.zero : m.grid} />
@@ -613,15 +617,12 @@ function MonthChart({ it, year }: { it: SeasonalItem; year: number }) {
           ))}
           {MONTHS.map((mo, i) => <text key={mo} x={L + bw * (i + 0.5)} y={H - 8} textAnchor="middle" className={m.axis}>{mo}</text>)}
           {hover !== null && <rect x={L + bw * hover} y={T} width={bw} height={H - T - B} className={m.monthHover} />}
+          <path d={band} fill={BAND} fillOpacity={0.14} stroke={BAND} strokeWidth={1} strokeDasharray="4 3" />
           {ms.map((s, mo) => {
             const xa = L + bw * mo + 5, xc = xa + barW + gap, v = ty[mo];
-            const cx = xa + barW / 2;
             return (
               <g key={mo}>
                 {bar(xa, s.mean, s.mean >= 0 ? AVG_UP : AVG_DN)}
-                <line x1={cx} x2={cx} y1={y(s.mean + 2 * s.std)} y2={y(s.mean - 2 * s.std)} stroke="#4a5566" strokeWidth={1} />
-                <line x1={cx - 3} x2={cx + 3} y1={y(s.mean + 2 * s.std)} y2={y(s.mean + 2 * s.std)} stroke="#4a5566" strokeWidth={1} />
-                <line x1={cx - 3} x2={cx + 3} y1={y(s.mean - 2 * s.std)} y2={y(s.mean - 2 * s.std)} stroke="#4a5566" strokeWidth={1} />
                 {v !== null && v !== undefined && bar(xc, v, v >= 0 ? CUR_UP : CUR_DN, mo === it.partial)}
               </g>
             );
@@ -645,7 +646,7 @@ function MonthChart({ it, year }: { it: SeasonalItem; year: number }) {
       </div>
       <div className={m.legend}>
         <span><i className={m.barSwatch} style={{ background: AVG_UP }} /><i className={m.barSwatch} style={{ background: AVG_DN }} />Average month ({it.years}y), up / down</span>
-        <span>┆ ±2σ band</span>
+        <span><i className={m.barSwatch} style={{ background: BAND, opacity: 0.35 }} />±2σ band</span>
         <span><i className={m.barSwatch} style={{ background: CUR_UP }} /><i className={m.barSwatch} style={{ background: CUR_DN }} />{year}, up / down (current month outlined)</span>
       </div>
     </div>
@@ -729,9 +730,8 @@ function Cycle({ data, assets, seasonals, sectors }: {
     <>
     <section>
       <h3 className={m.h3}>Business cycle phase benchmarks, indexed (100 = start of the window)</h3>
-      <div className={m.chartGrid}>
+      <div className={m.chartRow}>
         <figure className={m.figure}><figcaption>Phase benchmarks, indexed</figcaption><LineChart lines={lines} /></figure>
-      </div>
       <div className={m.tableWrap}><table className={m.table}>
         <thead><tr><th>Phase bench</th><th>Sector funds</th><th>Indexed</th><th>13 weeks</th><th>52 weeks</th></tr></thead>
         <tbody>{rows.map(r => (
@@ -744,6 +744,7 @@ function Cycle({ data, assets, seasonals, sectors }: {
           </tr>
         ))}</tbody>
       </table></div>
+      </div>
       <p className={m.muted}>Each phase bench is a volatility-weighted index of its sector funds (daily returns weighted by
         inverse volatility over the trailing year, reweighted monthly), weekly, rebased to 100 at the start of the window. Phase 1 early
         cycle (consumer discretionary, tech), Phase 2 mid cycle (industrials, materials), Phase 3 late cycle (copper
@@ -763,9 +764,8 @@ function Assets({ assets }: { assets: NonNullable<MacroData['assets']> }) {
   return (
     <section>
       <h3 className={m.h3}>Cross-asset index: stocks, high yield, commodities, dollar (100 = start of the window)</h3>
-      <div className={m.chartGrid}>
+      <div className={m.chartRow}>
         <figure className={m.figure}><figcaption>Cross-asset index</figcaption><LineChart lines={lines} /></figure>
-      </div>
       <div className={m.tableWrap}><table className={m.table}>
         <thead><tr><th>Asset</th><th>Fund</th><th>Indexed</th><th>13 weeks</th><th>52 weeks</th></tr></thead>
         <tbody>{assets.map((a, i) => {
@@ -780,6 +780,7 @@ function Assets({ assets }: { assets: NonNullable<MacroData['assets']> }) {
           );
         })}</tbody>
       </table></div>
+      </div>
       <p className={m.muted}>Risk on: stocks and high yield up, the dollar down. Risk off: the dollar up, high yield
         lagging. Commodities lead late in the cycle.</p>
     </section>
