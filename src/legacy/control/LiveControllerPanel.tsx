@@ -29,7 +29,6 @@ export default function LiveControllerPanel() {
   useEffect(() => { load(); const t = setInterval(load, 15000); return () => clearInterval(t); }, [load]);
 
   async function send(machine: string, action: string, silo?: string) {
-    if (action === 'update' && !window.confirm(`Update ${machine}'s live controller from GitHub? It waits up to 30 minutes for training to finish, backs up, pulls, checks and restarts.`)) return;
     const r = await fetch('/api/admin/machines/control', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ machine_name: machine, action, silo }) });
     const d = await r.json().catch(() => ({}));
@@ -79,7 +78,6 @@ export default function LiveControllerPanel() {
                 ? <button className="p-dash-btn p-dash-btn--accent" onClick={() => send(m.machine_name, 'resume')}>Resume</button>
                 : <button className="p-dash-btn" onClick={() => send(m.machine_name, 'pause')}>Pause</button>}
               <button className="p-dash-btn" onClick={() => send(m.machine_name, 'restart')}>Restart heartbeat</button>
-              <button className="p-dash-btn" onClick={() => send(m.machine_name, 'update')}>Update from GitHub</button>
               <button className="p-dash-btn" onClick={() => send(m.machine_name, 'status')}>Report now</button>
             </div>
             {s.launcher_log?.length ? <pre className="c-live-log">{s.launcher_log.slice(-8).join('\n')}</pre> : null}
