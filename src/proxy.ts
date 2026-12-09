@@ -8,7 +8,7 @@
 import { type NextRequest, NextResponse } from 'next/server';
 import { SESSION_COOKIE, userFromToken } from '@/lib/auth';
 import { isDemo } from '@/lib/site-mode';
-import { APP_ORIGIN, DATAHUB_ORIGIN, isAppHost, isArcadeHost, isBrokerhubHost, isDatahubHost, isServicesHost } from '@/lib/hosts';
+import { APP_ORIGIN, isArcadeHost, isBrokerhubHost, isDatahubHost, isServicesHost } from '@/lib/hosts';
 
 const PUBLIC_PREFIXES = ['/api/login', '/api/logout', '/api/invite/accept', '/api/machine/',
   // The midend's server-to-server routes check MIDEND_SECRET themselves.
@@ -140,9 +140,7 @@ export async function proxy(req: NextRequest) {
     const res = isDatahubHost(host) ? await datahubHost(req) : await brokerhubHost(req);
     if (res) return res;
   } else if (path === '/datahub' || path.startsWith('/datahub/')) {
-    // The Data Hub lives at datahub.arciumsignals.com: the app's old address goes there.
-    if (isAppHost(host)) return NextResponse.redirect(`${DATAHUB_ORIGIN}/${req.nextUrl.search}`, 308);
-    return NextResponse.next();
+    return NextResponse.next();                           // the Data Hub is served on the app (the page checks the session)
   } else if (!path.startsWith('/api/')) {
     return NextResponse.next();                           // pages on the app check their own session
   }

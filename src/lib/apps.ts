@@ -34,7 +34,7 @@ const ALL_APP_GROUPS: AppGroup[] = [
     { id: 'control', name: 'Control panel', desc: 'Users, hub services, data, sites', href: '/control', adminOnly: true },
     { id: 'schedule', name: 'Schedules', desc: 'Release 1: key events, with their tasks', href: '/control/schedule', adminOnly: true },
     { id: 'schedule-pdf', name: 'Schedule PDF', desc: 'Download the fillable, printable schedule', href: '/control/schedule/pdf', adminOnly: true },
-    { id: 'datahub-status', name: 'Data Hub status', desc: 'Recorders, collectors and last ticks', href: 'https://datahub.arciumsignals.com/status', adminOnly: true },
+    { id: 'datahub-status', name: 'Data Hub status', desc: 'Recorders, collectors and last ticks', href: '/hub/data/status', adminOnly: true },
   ] },
 ];
 

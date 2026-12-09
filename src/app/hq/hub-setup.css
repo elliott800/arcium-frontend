@@ -1,0 +1,16 @@
+/* The set-up prompt (HubSetup.tsx) */
+.ws-setup-back { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; background: rgba(0, 0, 0, .55); }
+.ws-setup { width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow: auto; padding: 22px 24px;
+  border: 1px solid #2a2f37; border-radius: 12px; background: #12151a; color: #e5e7eb; font-size: 14px; }
+.ws-setup h2 { margin: 0 0 6px; font-size: 18px; }
+.ws-setup-lead { margin: 0 0 14px; color: #9ca3af; }
+.ws-setup-warn { margin: 0 0 12px; color: #fbbf24; }
+.ws-setup ol { margin: 0; padding: 0; list-style: none; display: grid; gap: 12px; }
+.ws-setup-step { display: flex; gap: 10px; }
+.ws-setup-mark { width: 20px; flex: none; color: #6b7280; font-weight: 700; }
+.ws-setup-step.done .ws-setup-mark { color: #22c55e; }
+.ws-setup-body { margin-top: 2px; color: #9ca3af; line-height: 1.45; }
+.ws-setup-why { color: #fbbf24; }
+.ws-setup-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+.ws-setup-actions button { padding: 7px 14px; border: 1px solid #3b82f6; border-radius: 7px; background: #2563eb; color: #fff; cursor: pointer; }
+.ws-setup-actions button.ghost { border-color: #374151; background: transparent; color: #d1d5db; }

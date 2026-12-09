@@ -22,6 +22,7 @@ import {
 } from './model';
 import { SignOut } from './SignOut';
 import s from './hq.module.css';
+import HubSetup from './HubSetup';
 
 const SIDES: Side[] = ['n', 's', 'w', 'e'];
 // what dropping in each zone does, shown in the zone under the pointer
@@ -398,6 +399,7 @@ export default function Workspace({ name, initial }: { name: string; initial: un
 
   return (
     <div className={s.frame}>
+      <HubSetup />
       {/* ── top bar ── */}
       <header className={s.top}>
         <div className={s.wsMenu}>

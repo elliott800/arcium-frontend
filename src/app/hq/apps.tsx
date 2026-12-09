@@ -11,22 +11,22 @@ import Account from './Account';
 import EngineHangar from './EngineHangar';
 import SiloPanel from './SiloPanel';
 import DataHubWindow from './DataHubWindow';
+import DiscordHubPanel from './DiscordHubPanel';
+import DataHubStatusPanel from './DataHubStatusPanel';
+import '@/ui/hq-kit.css';
 
 export interface AppDef {
   id: string; title: string; summary: string; Body?: () => React.ReactNode;
   size?: { w: number; h: number };   // a floating window's first size (default 380 x 300)
 }
 
-// The Discord Hub: the server's (discordhub.arciumsignals.com), for the owner. It sends frame-ancestors 'none', so it
-// opens in its own tab until it lets the app show it in a panel.
+// The Discord Hub and the Data Hub's status: the hubs running inside the Arcium controller on the server, reached
+// through /api/admin/discordhub and /api/admin/datahub/controller (owner only; anyone else sees the API's error).
 function DiscordHub() {
-  return (
-    <div className={s.prose}>
-      <h1>Discord Hub</h1>
-      <p>The Arcium Discord: its bots, channels, tips and stock picks.</p>
-      <p><a href="https://discordhub.arciumsignals.com/admin/tips" target="_blank" rel="noopener">Open the Discord Hub</a> (signs in with your Arcium account).</p>
-    </div>
-  );
+  return <div className="hq-kit" style={{ padding: 14 }}><DiscordHubPanel /></div>;
+}
+function DataHubStatus() {
+  return <div className="hq-kit" style={{ padding: 14 }}><DataHubStatusPanel /></div>;
 }
 
 // The Trade Desk: placing and managing trades across the brokers. Not built yet.
@@ -42,7 +42,10 @@ function TradeDesk() {
 
 const SERVICES: AppDef[] = [
   { id: 'datahub', title: 'Data Hub', summary: 'Recording lists and recorded streams.', Body: DataHubWindow, size: { w: 1100, h: 720 } },
-  { id: 'discordhub', title: 'Discord Hub', summary: 'The Arcium Discord.', Body: DiscordHub },
+  { id: 'discordhub', title: 'Discord Hub', summary: 'The Arcium Discord: the bot, channels, posting and broadcasts.', Body: DiscordHub,
+    size: { w: 900, h: 720 } },
+  { id: 'datahub-status', title: 'Data Hub status', summary: 'The Data Hub in the Arcium controller: workloads, restart and logs.',
+    Body: DataHubStatus, size: { w: 860, h: 620 } },
   { id: 'us-macro', title: 'Macro', summary: 'US and global macro: charts, factors and the crisis flags of every nation.', Body: UsMacro,
     size: { w: 1120, h: 680 } },
   { id: 'engine-hangar', title: 'Engine Hangar', summary: 'Engines: live or simulated, their NAV, and the portfolio and models each trades.',
