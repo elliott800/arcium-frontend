@@ -49,6 +49,9 @@ export function Shell({ actions, children }: { actions?: ReactNode; children: Re
         </div>
       </header>
       <main className={t.wrap}>{children}</main>
+      <footer className={t.wrap} style={{ textAlign: 'center', padding: '24px 0', fontSize: 14, opacity: 0.85 }}>
+        <a href="https://www.arciumsignals.com/download/alarm" download>Download the Arcium Alarm app for Android</a>
+      </footer>
     </div>
   );
 }
@@ -63,6 +66,9 @@ export function AuthCard({ title, intro, children }: { title: string; intro?: Re
       <h1>{title}</h1>
       {intro && <p>{intro}</p>}
       {children}
+      <p style={{ textAlign: 'center', marginTop: 16, fontSize: 14 }}>
+        <a href="https://www.arciumsignals.com/download/alarm" download>📱 Download the Arcium Alarm app (Android)</a>
+      </p>
     </div>
   );
 }
