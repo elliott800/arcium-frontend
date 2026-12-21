@@ -74,6 +74,15 @@ function ensureTrade(): Promise<void> {
       unrealized_pl double precision, account_class text, error text, updated_at timestamptz NOT NULL DEFAULT now())`);
     await db.exec(`CREATE TABLE IF NOT EXISTS straddle_sizing (
       id integer PRIMARY KEY, mode text NOT NULL, value double precision NOT NULL, updated_at timestamptz NOT NULL DEFAULT now())`);
+    // Recalculate: the button stamps requested_at; the bridge writes live quotes and stamps done_at
+    await db.exec(`CREATE TABLE IF NOT EXISTS straddle_recalc (
+      id integer PRIMARY KEY, requested_at timestamptz, requested_by text, started_at timestamptz, done_at timestamptz,
+      n integer, error text)`);
+    await db.exec(`CREATE TABLE IF NOT EXISTS straddle_quotes (
+      ticker text NOT NULL, expiry date NOT NULL, strike double precision NOT NULL, quoted_at timestamptz NOT NULL,
+      spot double precision, call_bid double precision, call_ask double precision, put_bid double precision,
+      put_ask double precision, sum_ask double precision, sum_bid double precision, ev_pct double precision,
+      ev_pct_day double precision, ev_usd_day double precision, error text, PRIMARY KEY (ticker, expiry, strike))`);
   })().catch(e => { tradeReady = null; throw e; });
   return tradeReady;
 }
@@ -86,19 +95,37 @@ export interface StraddleOrder {
   size_mode: SizeMode; size_value: number; status: string; qty: number | null; entry_price: number | null; entry_fill: number | null;
   exit_fill: number | null; note: string | null; updated_at: string;
 }
+/** A live quote from the last Recalculate: call + put bid and ask summed, and the EV at the live ask. */
+export interface StraddleQuote {
+  ticker: string; expiry: string; strike: number; quoted_at: string; spot: number | null; sum_ask: number | null;
+  sum_bid: number | null; ev_pct: number | null; ev_pct_day: number | null; ev_usd_day: number | null; error: string | null;
+}
+export interface RecalcState { requested_at: string | null; done_at: string | null; n: number | null; error: string | null }
+export interface TradeView { account: PaperAccount | null; sizing: Sizing; orders: StraddleOrder[]; quotes: StraddleQuote[]; recalc: RecalcState | null }
 const DEFAULT_SIZING: Sizing = { mode: 'usd', value: 1000 };
 
-export async function tradeView(): Promise<{ account: PaperAccount | null; sizing: Sizing; orders: StraddleOrder[] }> {
+export async function tradeView(): Promise<TradeView> {
   await ensureTrade();
   const db = getDb();
-  const [account, sizing, orders] = await Promise.all([
+  const [account, sizing, orders, quotes, recalc] = await Promise.all([
     db.prepare(`SELECT cash, market_value, equity, unrealized_pl, account_class, error, updated_at FROM straddle_account WHERE id = 1`).get(),
     db.prepare(`SELECT mode, value FROM straddle_sizing WHERE id = 1`).get(),
     db.prepare(`SELECT id, created_at, ticker, to_char(expiry, 'YYYY-MM-DD') AS expiry, strike, shown_price, exit_limit, size_mode,
       size_value, status, qty, entry_price, entry_fill, exit_fill, note, updated_at FROM straddle_orders ORDER BY id DESC LIMIT 50`).all(),
+    db.prepare(`SELECT ticker, to_char(expiry, 'YYYY-MM-DD') AS expiry, strike, quoted_at, spot, sum_ask, sum_bid, ev_pct,
+      ev_pct_day, ev_usd_day, error FROM straddle_quotes WHERE quoted_at > now() - interval '7 days'`).all(),
+    db.prepare(`SELECT requested_at, done_at, n, error FROM straddle_recalc WHERE id = 1`).get(),
   ]);
   return { account: (account as PaperAccount | undefined) ?? null, sizing: (sizing as Sizing | undefined) ?? DEFAULT_SIZING,
-    orders: orders as unknown as StraddleOrder[] };
+    orders: orders as unknown as StraddleOrder[], quotes: quotes as unknown as StraddleQuote[],
+    recalc: (recalc as RecalcState | undefined) ?? null };
+}
+
+/** Ask the server's bridge for live quotes (latest scan + open orders); it answers within about a minute. */
+export async function requestRecalc(by: string): Promise<void> {
+  await ensureTrade();
+  await getDb().prepare(`INSERT INTO straddle_recalc (id, requested_at, requested_by) VALUES (1, now(), ?)
+    ON CONFLICT (id) DO UPDATE SET requested_at = now(), requested_by = EXCLUDED.requested_by`).run(by);
 }
 
 export async function setSizing(s: Sizing): Promise<void> {
@@ -107,7 +134,8 @@ export async function setSizing(s: Sizing): Promise<void> {
     ON CONFLICT (id) DO UPDATE SET mode = EXCLUDED.mode, value = EXCLUDED.value, updated_at = now()`).run(s.mode, s.value);
 }
 
-/** A buy request for one scan row. Prices come from the stored scan, never from the browser. */
+/** A buy request for one scan row. Prices come from the server's tables, never from the browser: the latest
+ *  Recalculate quote when it is newer than the scan and under 30 minutes old, otherwise the scan's sum ATM. */
 export async function requestOrder(runAt: string, ticker: string, by: string): Promise<StraddleOrder | { error: string }> {
   await ensureTrade();
   const db = getDb();
@@ -119,9 +147,13 @@ export async function requestOrder(runAt: string, ticker: string, by: string): P
     AND status IN ('requested', 'entry_open')`).get(ticker, row.expiry, row.strike);
   if (open) return { error: `${ticker} already has an entry waiting.` };
   const sizing = (await db.prepare(`SELECT mode, value FROM straddle_sizing WHERE id = 1`).get() as Sizing | undefined) ?? DEFAULT_SIZING;
+  const live = await db.prepare(`SELECT sum_ask FROM straddle_quotes WHERE ticker = ? AND expiry = ?::date AND strike = ?
+    AND error IS NULL AND sum_ask > 0 AND quoted_at > ?::timestamptz AND quoted_at > now() - interval '30 minutes'`)
+    .get(ticker, row.expiry, row.strike, runAt) as { sum_ask: number } | undefined;
+  const shown = live?.sum_ask ?? row.sum_atm;
   return await db.prepare(`INSERT INTO straddle_orders (created_by, run_at, ticker, expiry, strike, shown_price, exit_limit, size_mode, size_value)
     VALUES (?, ?::timestamptz, ?, ?::date, ?, ?, ?, ?, ?) RETURNING id, status`)
-    .get(by, runAt, ticker, row.expiry, row.strike, row.sum_atm, row.limit_price, sizing.mode, sizing.value) as StraddleOrder;
+    .get(by, runAt, ticker, row.expiry, row.strike, shown, row.limit_price, sizing.mode, sizing.value) as StraddleOrder;
 }
 
 /** Withdraw a request the trader hasn't picked up yet (an order already at the broker is cancelled there). */

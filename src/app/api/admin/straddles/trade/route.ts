@@ -3,9 +3,10 @@
 // POST { action: 'sizing', mode: 'usd'|'pct', value }        the entry size for every click
 // POST { action: 'order', run_at, ticker }                    buy that scan row's straddle (prices from the stored scan)
 // POST { action: 'withdraw', id }                             take back a request not yet sent
+// POST { action: 'recalc' }                                   live quotes for the cards and open orders (the bridge)
 import { type NextRequest, NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/auth';
-import { requestOrder, setSizing, tradeView, withdrawOrder } from '@/lib/straddles';
+import { requestOrder, requestRecalc, setSizing, tradeView, withdrawOrder } from '@/lib/straddles';
 
 export const dynamic = 'force-dynamic';
 
@@ -22,8 +23,12 @@ export async function POST(req: NextRequest) {
   if (b.action === 'sizing') {
     const mode = b.mode === 'pct' ? 'pct' : b.mode === 'usd' ? 'usd' : null;
     const value = Number(b.value);
-    if (!mode || !Number.isFinite(value) || value <= 0 || (mode === 'pct' && value > 100) || (mode === 'usd' && value > 1e7))
-      return NextResponse.json({ error: 'Size: dollars above 0, or a percentage from 0 to 100.' }, { status: 400 });
+    // 1-100 % of equity, or $1 up to the account's cash balance
+    const cash = Math.floor((await tradeView()).account?.cash ?? 0);
+    if (!mode || !Number.isFinite(value) || value < 1 || (mode === 'pct' && value > 100) || (mode === 'usd' && value > Math.max(1, cash)))
+      return NextResponse.json({ error: mode === 'usd'
+        ? `Size: from $1 to the cash balance ($${cash.toLocaleString('en-US')}).`
+        : 'Size: a percentage from 1 to 100.' }, { status: 400 });
     await setSizing({ mode, value });
     return NextResponse.json({ ok: true });
   }
@@ -33,6 +38,10 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'run_at and ticker required' }, { status: 400 });
     const r = await requestOrder(new Date(runAt).toISOString(), ticker, admin.username);
     return 'error' in r ? NextResponse.json(r, { status: 409 }) : NextResponse.json({ ok: true, order: r });
+  }
+  if (b.action === 'recalc') {
+    await requestRecalc(admin.username);
+    return NextResponse.json({ ok: true });
   }
   if (b.action === 'withdraw') {
     const ok = await withdrawOrder(Number(b.id));
