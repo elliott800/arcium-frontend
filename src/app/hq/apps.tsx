@@ -11,6 +11,7 @@ import Account from './Account';
 import EngineHangar from './EngineHangar';
 import SiloPanel from './SiloPanel';
 import DataHubWindow from './DataHubWindow';
+import StraddleWindow from './StraddleWindow';
 import DiscordHubPanel from './DiscordHubPanel';
 import DataHubStatusPanel from './DataHubStatusPanel';
 import '@/ui/hq-kit.css';
@@ -52,6 +53,8 @@ const SERVICES: AppDef[] = [
     Body: EngineHangar, size: { w: 1100, h: 760 } },
   { id: 'silo', title: 'Optimization Silo', summary: "A silo's time-interval stacks, settings and mixer, over its catalog.",
     Body: SiloPanel, size: { w: 1100, h: 760 } },
+  { id: 'straddles', title: 'Straddle scanner', summary: 'The straddle picks at 9:45 and 15:00 New York, each with its numbers and a chart (owner).',
+    Body: StraddleWindow, size: { w: 1100, h: 760 } },
   { id: 'tradedesk', title: 'Trade Desk', summary: 'Place and manage trades across your brokers.', Body: TradeDesk },
   { id: 'account', title: 'Account', summary: 'Your account, sign-in and passkeys.', Body: Account, size: { w: 520, h: 420 } },
 ];
