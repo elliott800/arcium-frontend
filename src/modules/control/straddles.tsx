@@ -3,9 +3,12 @@
 // Straddle scanner (owner): the scanner's picks from the server's two daily scans (9:45 and 15:00 New York), each
 // with the numbers needed to place it and a small price chart. One row of controls sets every chart's interval
 // (day / week / month) and date range. Data: /api/admin/straddles and /api/admin/straddles/bars (src/lib/straddles.ts).
+// Click to trade: the account bar (Webull PAPER account: cash, market value, equity), the entry size for every click
+// (dollars or % of equity), a buy button under each chart and the orders list. A click only writes a request; the
+// server's trader bridge places it within about a minute and sets the sell limit once it fills (/api/admin/straddles/trade).
 import { useMemo, useState } from 'react';
-import { Page, useJson, useNow, ago } from '@/ui/kit';
-import type { ScanRow, ScanRun } from '@/lib/straddles';
+import { Page, Notice, Table, postJson, useJson, useNow, ago } from '@/ui/kit';
+import type { PaperAccount, ScanRow, ScanRun, Sizing, StraddleOrder } from '@/lib/straddles';
 import css from './straddles.module.css';
 
 type Interval = 'D' | 'W' | 'M';
@@ -64,6 +67,14 @@ export default function StraddleScanner() {
 
   const scan = useJson<{ runs: ScanRun[]; run: ScanRun | null; rows: ScanRow[] }>(
     `/api/admin/straddles${run ? `?run=${encodeURIComponent(run)}` : ''}`, 5 * 60000);
+  const trade = useJson<{ account: PaperAccount | null; sizing: Sizing; orders: StraddleOrder[] }>('/api/admin/straddles/trade', 15000);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const buy = async (r: ScanRow) => {
+    const res = await postJson('/api/admin/straddles/trade', { action: 'order', run_at: r.run_at, ticker: r.ticker });
+    setMsg(res.ok ? { ok: true, text: `${name(r.ticker)}: buy request queued; the trader sends it within about a minute.` }
+      : { ok: false, text: res.data?.error || 'The request failed.' });
+    trade.reload();
+  };
   const rows = useMemo(() => {
     const r = [...(scan.data?.rows ?? [])];
     return sort === 'ticker' ? r.sort((a, b) => name(a.ticker).localeCompare(name(b.ticker))) : r.sort((a, b) => b[sort] - a[sort]);
@@ -81,6 +92,9 @@ export default function StraddleScanner() {
   return (
     <Page title="Straddle scanner" intro="The scanner's picks at 9:45 and 15:00 New York time. Owner only.">
       {scan.error && <p className="m-error">{scan.error}</p>}
+
+      <AccountBar account={trade.data?.account ?? null} sizing={trade.data?.sizing ?? null} onSaved={trade.reload} />
+      <Notice msg={msg} />
 
       <div className={`m-card ${css.controls}`} role="group" aria-label="Scan and chart controls">
         <label className={css.ctl}>Scan
@@ -127,15 +141,22 @@ export default function StraddleScanner() {
 
       <div className={css.grid}>
         {rows.map(r => (
-          <Card key={r.ticker} row={r} iv={iv} bars={resample((bars.data?.[r.ticker] ?? []).filter(b => b[0] <= endIso), iv)} />
+          <Card key={r.ticker} row={r} iv={iv} bars={resample((bars.data?.[r.ticker] ?? []).filter(b => b[0] <= endIso), iv)}
+            sizing={trade.data?.sizing ?? null} equity={trade.data?.account?.equity ?? null} onBuy={buy}
+            pending={(trade.data?.orders ?? []).some(o => o.ticker === r.ticker && o.expiry === r.expiry && o.strike === r.strike
+              && (o.status === 'requested' || o.status === 'entry_open'))} />
         ))}
       </div>
+
+      <Orders orders={trade.data?.orders ?? []} onChanged={trade.reload} />
     </Page>
   );
 }
 
 // ── one recommendation ──
-function Card({ row: r, bars, iv }: { row: ScanRow; bars: Bar[]; iv: Interval }) {
+function Card({ row: r, bars, iv, sizing, equity, onBuy, pending }: {
+  row: ScanRow; bars: Bar[]; iv: Interval; sizing: Sizing | null; equity: number | null; onBuy: (r: ScanRow) => void; pending: boolean;
+}) {
   return (
     <article className={`m-card ${css.card}`} aria-label={`${name(r.ticker)} straddle`}>
       <header className={css.head}>
@@ -151,6 +172,7 @@ function Card({ row: r, bars, iv }: { row: ScanRow; bars: Bar[]; iv: Interval })
         <dt>Expected gain/day</dt><dd>{pct(r.ev_pct_day, 2)} <span className="m-muted">· {usd(r.ev_usd_day)}/contract</span></dd>
       </dl>
       <Chart bars={bars} iv={iv} strike={r.strike} limit={r.limit_price} label={name(r.ticker)} />
+      <TradeButton row={r} sizing={sizing} equity={equity} onBuy={onBuy} pending={pending} />
     </article>
   );
 }
@@ -195,5 +217,102 @@ function Chart({ bars, iv, strike, limit, label }: { bars: Bar[]; iv: Interval; 
           : <>Last close <strong>{bars[bars.length - 1][4].toFixed(2)}</strong> · hover for a bar</>}
       </figcaption>
     </figure>
+  );
+}
+
+// ── click to trade ──
+/** Contracts one click buys at this price: the size (dollars, or % of equity) over one contract's cost. */
+function contractsFor(price: number, sizing: Sizing | null, equity: number | null): number {
+  if (!sizing || !(price > 0)) return 0;
+  const amount = sizing.mode === 'usd' ? sizing.value : (equity ?? 0) * sizing.value / 100;
+  return Math.max(0, Math.floor(amount / (price * 100)));
+}
+
+function TradeButton({ row: r, sizing, equity, onBuy, pending }: {
+  row: ScanRow; sizing: Sizing | null; equity: number | null; onBuy: (r: ScanRow) => void; pending: boolean;
+}) {
+  const [arm, setArm] = useState(false);
+  const qty = contractsFor(r.sum_atm, sizing, equity);
+  if (r.ticker.startsWith('^')) return <p className={css.tradeNote}>Index options (VIX) aren&apos;t traded from here.</p>;
+  if (pending) return <p className={css.tradeNote}>An entry for this straddle is waiting; see Orders below.</p>;
+  if (qty < 1) return <p className={css.tradeNote}>The entry size is below one contract ({usd(r.sum_atm * 100, 0)}).</p>;
+  const label = `Buy ${qty} straddle${qty > 1 ? 's' : ''} @ ${usd(r.sum_atm)}`;
+  return (
+    <div className={css.trade}>
+      {!arm
+        ? <button type="button" className="m-btn primary" onClick={() => setArm(true)}>{label}</button>
+        : <>
+            <button type="button" className="m-btn primary" onClick={() => { setArm(false); onBuy(r); }}>Confirm: {label.toLowerCase()}</button>
+            <button type="button" className="m-btn" onClick={() => setArm(false)}>Cancel</button>
+          </>}
+      <span className="m-muted">≈ {usd(qty * r.sum_atm * 100, 0)} · then sell at {usd(r.limit_price)} (GTC)</span>
+    </div>
+  );
+}
+
+function AccountBar({ account: a, sizing, onSaved }: { account: PaperAccount | null; sizing: Sizing | null; onSaved: () => void }) {
+  const [mode, setMode] = useState<Sizing['mode'] | null>(null);
+  const [value, setValue] = useState('');
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const m = mode ?? sizing?.mode ?? 'usd';
+  const v = value !== '' ? value : sizing ? String(sizing.value) : '';
+  const save = async () => {
+    const r = await postJson('/api/admin/straddles/trade', { action: 'sizing', mode: m, value: Number(v) });
+    setMsg(r.ok ? { ok: true, text: 'Entry size saved.' } : { ok: false, text: r.data?.error || 'Not saved.' });
+    if (r.ok) { setMode(null); setValue(''); onSaved(); }
+  };
+  return (
+    <div className={`m-card ${css.account}`} role="group" aria-label="Paper account and entry size">
+      <div className={css.stat}><span>Cash</span><strong>{usd(a?.cash)}</strong></div>
+      <div className={css.stat}><span>Market value</span><strong>{usd(a?.market_value)}</strong></div>
+      <div className={css.stat}><span>Equity</span><strong>{usd(a?.equity)}</strong></div>
+      <div className={css.stat}><span>Unrealized P&amp;L</span><strong>{usd(a?.unrealized_pl)}</strong></div>
+      <p className={`m-muted ${css.acctNote}`}>
+        Webull paper{a?.account_class ? ` · ${a.account_class.replace(/_/g, ' ').toLowerCase()}` : ''} · {a ? `updated ${ago(a.updated_at)}` : 'no snapshot yet'}
+        {a?.error && <span className="m-error"> · {a.error}</span>}
+      </p>
+      <div className={css.size}>
+        <label className={css.ctl}>Entry size per click
+          <span className="m-row">
+            <select className="m-input" value={m} onChange={e => setMode(e.target.value as Sizing['mode'])} aria-label="Size in">
+              <option value="usd">$ per trade</option><option value="pct">% of equity</option>
+            </select>
+            <input className={`m-input ${css.num}`} type="number" min={0} step={m === 'pct' ? 0.5 : 100} value={v}
+              onChange={e => setValue(e.target.value)} aria-label={m === 'pct' ? 'Percent of equity' : 'Dollars per trade'} />
+            <button type="button" className="m-btn" onClick={save}>Save</button>
+          </span>
+        </label>
+        <Notice msg={msg} />
+      </div>
+    </div>
+  );
+}
+
+const STATUS: Record<string, [string, string]> = {
+  requested: ['queued', 'warn'], entry_open: ['entry working', 'warn'], exit_open: ['holding · sell limit set', 'good'],
+  closed: ['closed', 'good'], entry_cancelled: ['entry cancelled', ''], exit_cancelled: ['exit cancelled', 'bad'],
+  failed: ['failed', 'bad'], withdrawn: ['withdrawn', ''],
+};
+
+function Orders({ orders, onChanged }: { orders: StraddleOrder[]; onChanged: () => void }) {
+  if (!orders.length) return null;
+  const withdraw = async (id: number) => { await postJson('/api/admin/straddles/trade', { action: 'withdraw', id }); onChanged(); };
+  return (
+    <section className={css.orders}>
+      <h2>Orders (Webull paper)</h2>
+      <Table rows={orders} rowKey={o => String(o.id)} columns={[
+        { key: 'created_at', label: 'Placed', render: o => ago(o.created_at) },
+        { key: 'ticker', label: 'Straddle', render: o => <strong>{name(o.ticker)} {o.strike} {o.expiry}</strong> },
+        { key: 'status', label: 'Status', render: o => { const [t, c] = STATUS[o.status] ?? [o.status, '']; return <span className={`m-badge ${c}`}>{t}</span>; } },
+        { key: 'qty', label: 'Qty', numeric: true, render: o => o.qty ?? '—' },
+        { key: 'entry_price', label: 'Entry limit', numeric: true, render: o => usd(o.entry_price ?? o.shown_price) },
+        { key: 'entry_fill', label: 'Filled', numeric: true, render: o => usd(o.entry_fill) },
+        { key: 'exit_limit', label: 'Sell limit', numeric: true, render: o => usd(o.exit_limit) },
+        { key: 'exit_fill', label: 'Sold', numeric: true, render: o => usd(o.exit_fill) },
+        { key: 'note', label: 'Note', render: o => <span className="m-muted">{o.note ?? ''}</span> },
+        { key: 'id', label: '', render: o => o.status === 'requested'
+          ? <button type="button" className="m-btn" onClick={() => withdraw(o.id)}>Withdraw</button> : null },
+      ]} />
+    </section>
   );
 }

@@ -33,3 +33,16 @@
 .tip { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; min-height: 1.4em; }
 .tip strong { color: var(--text); }
 .empty { font-size: 12px; color: var(--muted); padding: 24px 0; text-align: center; border: 1px dashed var(--border); border-radius: var(--radius); }
+
+/* ── click to trade ── */
+.account { display: flex; flex-wrap: wrap; gap: 10px 24px; align-items: flex-end; margin-bottom: 8px; }
+.stat { display: flex; flex-direction: column; font-variant-numeric: tabular-nums; }
+.stat span { font-size: 12px; color: var(--muted); }
+.stat strong { font-size: 18px; }
+.acctNote { flex-basis: 100%; margin: 0; font-size: 12px; order: 2; }
+.size { margin-left: auto; display: flex; flex-direction: column; gap: 4px; }
+.trade { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding-top: 4px; border-top: 1px solid var(--border); }
+.trade span { font-size: 12px; }
+.tradeNote { margin: 0; padding-top: 6px; border-top: 1px solid var(--border); font-size: 12px; color: var(--muted); }
+.orders { margin-top: 16px; }
+.orders h2 { font-size: 14px; margin: 0 0 8px; }
