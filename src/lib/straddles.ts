@@ -84,6 +84,12 @@ function ensureTrade(): Promise<void> {
       put_ask double precision, sum_ask double precision, sum_bid double precision, ev_pct double precision,
       ev_pct_day double precision, ev_usd_day double precision, error text, PRIMARY KEY (ticker, expiry, strike))`);
     await db.exec(`ALTER TABLE straddle_quotes ADD COLUMN IF NOT EXISTS min_oi integer, ADD COLUMN IF NOT EXISTS min_vol integer`);
+    // every position in the paper account, rewritten by the bridge on each pass (every ~3 s in market hours)
+    await db.exec(`CREATE TABLE IF NOT EXISTS straddle_positions (
+      position_id text PRIMARY KEY, symbol text, strategy text, instrument_type text, expiry date, strike double precision,
+      legs text, qty double precision, cost_price double precision, last_price double precision, cost double precision,
+      market_value double precision, upl double precision, upl_rate double precision, day_pl double precision,
+      updated_at timestamptz NOT NULL DEFAULT now())`);
   })().catch(e => { tradeReady = null; throw e; });
   return tradeReady;
 }
@@ -103,13 +109,22 @@ export interface StraddleQuote {
   min_oi: number | null; min_vol: number | null;     // the thinner leg's open interest and volume (contracts)
 }
 export interface RecalcState { requested_at: string | null; done_at: string | null; n: number | null; error: string | null }
-export interface TradeView { account: PaperAccount | null; sizing: Sizing; orders: StraddleOrder[]; quotes: StraddleQuote[]; recalc: RecalcState | null }
+/** A position in the paper account, as the broker reports it (straddles carry both legs in `legs`). */
+export interface PaperPosition {
+  position_id: string; symbol: string; strategy: string; instrument_type: string; expiry: string | null; strike: number | null;
+  legs: string; qty: number | null; cost_price: number | null; last_price: number | null; cost: number | null;
+  market_value: number | null; upl: number | null; upl_rate: number | null; day_pl: number | null; updated_at: string;
+}
+export interface TradeView {
+  account: PaperAccount | null; sizing: Sizing; orders: StraddleOrder[]; quotes: StraddleQuote[]; recalc: RecalcState | null;
+  positions: PaperPosition[];
+}
 const DEFAULT_SIZING: Sizing = { mode: 'usd', value: 1000 };
 
 export async function tradeView(): Promise<TradeView> {
   await ensureTrade();
   const db = getDb();
-  const [account, sizing, orders, quotes, recalc] = await Promise.all([
+  const [account, sizing, orders, quotes, recalc, positions] = await Promise.all([
     db.prepare(`SELECT cash, market_value, equity, unrealized_pl, account_class, error, updated_at FROM straddle_account WHERE id = 1`).get(),
     db.prepare(`SELECT mode, value FROM straddle_sizing WHERE id = 1`).get(),
     db.prepare(`SELECT id, created_at, ticker, to_char(expiry, 'YYYY-MM-DD') AS expiry, strike, shown_price, exit_limit, size_mode,
@@ -117,10 +132,12 @@ export async function tradeView(): Promise<TradeView> {
     db.prepare(`SELECT ticker, to_char(expiry, 'YYYY-MM-DD') AS expiry, strike, quoted_at, spot, sum_ask, sum_bid, ev_pct,
       ev_pct_day, ev_usd_day, min_oi, min_vol, error FROM straddle_quotes WHERE quoted_at > now() - interval '7 days'`).all(),
     db.prepare(`SELECT requested_at, done_at, n, error FROM straddle_recalc WHERE id = 1`).get(),
+    db.prepare(`SELECT position_id, symbol, strategy, instrument_type, to_char(expiry, 'YYYY-MM-DD') AS expiry, strike, legs, qty,
+      cost_price, last_price, cost, market_value, upl, upl_rate, day_pl, updated_at FROM straddle_positions ORDER BY symbol`).all(),
   ]);
   return { account: (account as PaperAccount | undefined) ?? null, sizing: (sizing as Sizing | undefined) ?? DEFAULT_SIZING,
     orders: orders as unknown as StraddleOrder[], quotes: quotes as unknown as StraddleQuote[],
-    recalc: (recalc as RecalcState | undefined) ?? null };
+    recalc: (recalc as RecalcState | undefined) ?? null, positions: positions as unknown as PaperPosition[] };
 }
 
 /** Ask the server's bridge for live quotes (latest scan + open orders); it answers within about a minute. */

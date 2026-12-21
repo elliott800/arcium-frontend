@@ -6,9 +6,9 @@
 // Click to trade: the account bar (Webull PAPER account: cash, market value, equity), the entry size for every click
 // (dollars or % of equity), a buy button under each chart and the orders list. A click only writes a request; the
 // server's trader bridge places it within about a minute and sets the sell limit once it fills (/api/admin/straddles/trade).
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Page, Notice, Table, postJson, useJson, useNow, ago } from '@/ui/kit';
-import type { PaperAccount, RecalcState, ScanRow, ScanRun, Sizing, StraddleOrder, StraddleQuote, TradeView } from '@/lib/straddles';
+import type { PaperAccount, PaperPosition, RecalcState, ScanRow, ScanRun, Sizing, StraddleOrder, StraddleQuote, TradeView } from '@/lib/straddles';
 import css from './straddles.module.css';
 
 type Interval = 'D' | 'W' | 'M';
@@ -70,18 +70,11 @@ export default function StraddleScanner() {
 
   const scan = useJson<{ runs: ScanRun[]; run: ScanRun | null; rows: ScanRow[] }>(
     `/api/admin/straddles${run ? `?run=${encodeURIComponent(run)}` : ''}`, 5 * 60000);
-  const trade = useJson<TradeView>('/api/admin/straddles/trade', 15000);
+  // the server's bridge refreshes orders, positions and the account from Webull every ~3 s; the panel follows
+  const trade = useJson<TradeView>('/api/admin/straddles/trade', 3000);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  // while a Recalculate or a click is waiting on the server, look every 3 seconds instead of every 15
   const rc = trade.data?.recalc;
   const recalcPending = !!rc?.requested_at && (!rc.done_at || rc.done_at < rc.requested_at);
-  const waiting = recalcPending || (trade.data?.orders ?? []).some(o => o.status === 'requested');
-  const reloadTrade = trade.reload;
-  useEffect(() => {
-    if (!waiting) return;
-    const id = setInterval(reloadTrade, 3000);
-    return () => clearInterval(id);
-  }, [waiting, reloadTrade]);
   const quotes = useMemo(() => {
     const m = new Map<string, StraddleQuote>();
     for (const q of trade.data?.quotes ?? []) m.set(qkey(q.ticker, q.expiry, q.strike), q);
@@ -167,7 +160,7 @@ export default function StraddleScanner() {
         ))}
       </div>
 
-      <Orders orders={trade.data?.orders ?? []} quotes={quotes} onChanged={trade.reload} />
+      <Book orders={trade.data?.orders ?? []} positions={trade.data?.positions ?? []} quotes={quotes} onChanged={trade.reload} />
     </Page>
   );
 }
@@ -381,12 +374,58 @@ function nowValue(o: StraddleOrder, quotes: Map<string, StraddleQuote>): { now: 
   return { now: o.status === 'requested' || o.status === 'entry_open' ? q.sum_ask : null, pl: null };
 }
 
+/** Orders and Positions, two tabs in one panel. */
+function Book({ orders, positions, quotes, onChanged }: {
+  orders: StraddleOrder[]; positions: PaperPosition[]; quotes: Map<string, StraddleQuote>; onChanged: () => void;
+}) {
+  const [tab, setTab] = useState<'orders' | 'positions'>('orders');
+  const tabs: ['orders' | 'positions', string][] = [['orders', `Orders (${orders.length})`], ['positions', `Positions (${positions.length})`]];
+  return (
+    <section className={`m-card ${css.book}`} aria-label="Webull paper orders and positions">
+      <div className={`${css.seg} ${css.big} ${css.tabs}`} role="tablist" aria-label="Orders or positions">
+        {tabs.map(([k, label]) => (
+          <button key={k} type="button" role="tab" id={`straddle-tab-${k}`} aria-selected={tab === k} aria-controls={`straddle-pane-${k}`}
+            className={tab === k ? css.on : ''} onClick={() => setTab(k)}>{label}</button>))}
+      </div>
+      <div role="tabpanel" id={`straddle-pane-${tab}`} aria-labelledby={`straddle-tab-${tab}`}>
+        {tab === 'orders' ? <Orders orders={orders} quotes={quotes} onChanged={onChanged} /> : <Positions positions={positions} />}
+      </div>
+    </section>
+  );
+}
+
+function Positions({ positions }: { positions: PaperPosition[] }) {
+  if (!positions.length) return <p className="m-muted">No positions in the paper account.</p>;
+  const tot = (k: 'market_value' | 'upl' | 'day_pl') => positions.reduce((s, p) => s + (p[k] ?? 0), 0);
+  const signed = (v: number | null, d = 0) => v == null ? '—'
+    : <span className={v >= 0 ? css.up : css.down}>{v >= 0 ? '+' : ''}{usd(v, d)}</span>;
+  return (
+    <>
+      <p className={css.bookNote}>
+        Market value <strong>{usd(tot('market_value'), 0)}</strong> · unrealized P&amp;L {signed(tot('upl'))} · today {signed(tot('day_pl'))}
+        {' '}· from Webull {ago(positions[0].updated_at)}
+      </p>
+      <Table rows={positions} rowKey={p => p.position_id} columns={[
+        { key: 'symbol', label: 'Position', render: p => <strong>{p.symbol} {p.strike ?? ''} {p.expiry ?? ''}</strong> },
+        { key: 'strategy', label: 'Type', render: p => p.strategy.toLowerCase() },
+        { key: 'qty', label: 'Qty', numeric: true },
+        { key: 'cost_price', label: 'Cost', numeric: true, render: p => usd(p.cost_price) },
+        { key: 'last_price', label: 'Last', numeric: true, render: p => usd(p.last_price) },
+        { key: 'market_value', label: 'Market value', numeric: true, render: p => usd(p.market_value, 0) },
+        { key: 'upl', label: 'Unrealized P&L', numeric: true, render: p => signed(p.upl) },
+        { key: 'upl_rate', label: '%', numeric: true, render: p => pct(p.upl_rate == null ? null : p.upl_rate * 100) },
+        { key: 'day_pl', label: 'Today', numeric: true, render: p => signed(p.day_pl) },
+        { key: 'legs', label: 'Legs (last)', render: p => <span className="m-muted">{p.legs}</span> },
+      ]} />
+    </>
+  );
+}
+
 function Orders({ orders, quotes, onChanged }: { orders: StraddleOrder[]; quotes: Map<string, StraddleQuote>; onChanged: () => void }) {
-  if (!orders.length) return null;
+  if (!orders.length) return <p className="m-muted">No orders yet.</p>;
   const withdraw = async (id: number) => { await postJson('/api/admin/straddles/trade', { action: 'withdraw', id }); onChanged(); };
   return (
-    <section className={css.orders}>
-      <h2>Orders (Webull paper)</h2>
+    <>
       <Table rows={orders} rowKey={o => String(o.id)} columns={[
         { key: 'created_at', label: 'Placed', render: o => ago(o.created_at) },
         { key: 'ticker', label: 'Straddle', render: o => <strong>{name(o.ticker)} {o.strike} {o.expiry}</strong> },
@@ -404,6 +443,6 @@ function Orders({ orders, quotes, onChanged }: { orders: StraddleOrder[]; quotes
         { key: 'id', label: '', render: o => o.status === 'requested'
           ? <button type="button" className="m-btn" onClick={() => withdraw(o.id)}>Withdraw</button> : null },
       ]} />
-    </section>
+    </>
   );
 }

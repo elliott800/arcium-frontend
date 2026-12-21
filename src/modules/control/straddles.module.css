@@ -2,7 +2,7 @@
 
 /* ── controls ── */
 /* a border that reads on either theme: the text color mixed into the surface */
-.controls, .grid, .account { --line-strong: color-mix(in srgb, var(--text) 30%, var(--surface)); }
+.controls, .grid, .account, .book { --line-strong: color-mix(in srgb, var(--text) 30%, var(--surface)); }
 .controls { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: flex-end; margin-bottom: 8px; }
 /* the repeated class outranks the kit's `.hq-kit .m-card` without !important */
 .controls.controls.controls { background: var(--surface-2); border: 1px solid var(--line-strong); }
@@ -61,9 +61,11 @@
 .trade { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding-top: 4px; border-top: 1px solid var(--border); }
 .trade span { font-size: 12px; }
 .tradeNote { margin: 0; padding-top: 6px; border-top: 1px solid var(--border); font-size: 12px; color: var(--muted); }
-.orders { margin-top: 16px; }
-.orders h2 { font-size: 14px; margin: 0 0 8px; }
 .live { padding: 6px 8px; background: var(--accent-soft); border-radius: var(--radius); }
 .recalc { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text); max-width: 220px; }
 .up { color: var(--good); font-weight: 600; }
 .down { color: var(--bad); font-weight: 600; }
+.book { margin-top: 16px; display: grid; gap: 10px; }
+.book.book.book { border: 1px solid var(--line-strong); }
+.tabs { justify-self: start; }
+.bookNote { margin: 0; font-size: 13px; font-variant-numeric: tabular-nums; }
