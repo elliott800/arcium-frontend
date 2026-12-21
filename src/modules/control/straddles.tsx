@@ -50,6 +50,8 @@ const usd = (v: number | null | undefined, d = 2) => v == null || !Number.isFini
 const pct = (v: number | null | undefined, d = 1) => v == null || !Number.isFinite(v) ? '—' : `${v >= 0 ? '+' : ''}${v.toFixed(d)}%`;
 const name = (t: string) => t.replace(/^\^/, '');
 const qkey = (t: string, e: string, k: number) => `${t}|${e}|${Number(k)}`;
+/** Contracts in thousands: 1476 -> "1.5K", 230 -> "0.2K". */
+const thou = (v: number | null | undefined) => v == null ? '—' : `${(v / 1000).toFixed(v >= 100000 ? 0 : 1)}K`;
 const etTime = (t: string) => new Date(t).toLocaleString('en-US', { timeZone: 'America/New_York', weekday: 'short',
   month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + ' ET';
 const shortDay = (d: string, iv: Interval) => iv === 'M'
@@ -158,7 +160,7 @@ export default function StraddleScanner() {
 
       <div className={css.grid}>
         {rows.map(r => (
-          <Card key={r.ticker} row={r} iv={iv} quote={liveFor(quotes, r)} bars={resample((bars.data?.[r.ticker] ?? []).filter(b => b[0] <= endIso), iv)}
+          <Card key={r.ticker} row={r} iv={iv} quote={liveFor(quotes, r)} depth={quotes.get(qkey(r.ticker, r.expiry, r.strike)) ?? null} bars={resample((bars.data?.[r.ticker] ?? []).filter(b => b[0] <= endIso), iv)}
             sizing={trade.data?.sizing ?? null} equity={trade.data?.account?.equity ?? null} onBuy={buy}
             pending={(trade.data?.orders ?? []).some(o => o.ticker === r.ticker && o.expiry === r.expiry && o.strike === r.strike
               && (o.status === 'requested' || o.status === 'entry_open'))} />
@@ -177,8 +179,8 @@ function liveFor(quotes: Map<string, StraddleQuote>, r: ScanRow): StraddleQuote 
 }
 
 // ── one recommendation ──
-function Card({ row: r, quote: q, bars, iv, sizing, equity, onBuy, pending }: {
-  row: ScanRow; quote: StraddleQuote | null; bars: Bar[]; iv: Interval; sizing: Sizing | null; equity: number | null;
+function Card({ row: r, quote: q, depth, bars, iv, sizing, equity, onBuy, pending }: {
+  row: ScanRow; quote: StraddleQuote | null; depth: StraddleQuote | null; bars: Bar[]; iv: Interval; sizing: Sizing | null; equity: number | null;
   onBuy: (r: ScanRow) => void; pending: boolean;
 }) {
   return (
@@ -191,7 +193,8 @@ function Card({ row: r, quote: q, bars, iv, sizing, equity, onBuy, pending }: {
       <dl className={css.kv}>
         <dt>Expiry</dt><dd>{r.expiry} <span className="m-muted">({r.dte}d)</span></dd>
         <dt>Strike</dt><dd>{r.strike}</dd>
-        <dt>Sum ATM (ask)</dt><dd>{usd(r.sum_atm)} <span className="m-muted">· {usd(r.sum_atm * 100, 0)}/contract</span></dd>
+        <dt>Sum ATM (ask)</dt><dd>{usd(r.sum_atm)} <span className="m-muted" title="The smaller of the call's and the put's open interest and volume, in thousands of contracts">
+          · OI {thou(depth?.min_oi)} · Vol {thou(depth?.min_vol)}</span></dd>
         <dt>Limit (sell)</dt><dd>{usd(r.limit_price)}</dd>
         <dt>Expected gain/day</dt><dd>{pct(r.ev_pct_day, 2)} <span className="m-muted">· {usd(r.ev_usd_day)}/contract</span></dd>
       </dl>

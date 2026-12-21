@@ -83,6 +83,7 @@ function ensureTrade(): Promise<void> {
       spot double precision, call_bid double precision, call_ask double precision, put_bid double precision,
       put_ask double precision, sum_ask double precision, sum_bid double precision, ev_pct double precision,
       ev_pct_day double precision, ev_usd_day double precision, error text, PRIMARY KEY (ticker, expiry, strike))`);
+    await db.exec(`ALTER TABLE straddle_quotes ADD COLUMN IF NOT EXISTS min_oi integer, ADD COLUMN IF NOT EXISTS min_vol integer`);
   })().catch(e => { tradeReady = null; throw e; });
   return tradeReady;
 }
@@ -99,6 +100,7 @@ export interface StraddleOrder {
 export interface StraddleQuote {
   ticker: string; expiry: string; strike: number; quoted_at: string; spot: number | null; sum_ask: number | null;
   sum_bid: number | null; ev_pct: number | null; ev_pct_day: number | null; ev_usd_day: number | null; error: string | null;
+  min_oi: number | null; min_vol: number | null;     // the thinner leg's open interest and volume (contracts)
 }
 export interface RecalcState { requested_at: string | null; done_at: string | null; n: number | null; error: string | null }
 export interface TradeView { account: PaperAccount | null; sizing: Sizing; orders: StraddleOrder[]; quotes: StraddleQuote[]; recalc: RecalcState | null }
@@ -113,7 +115,7 @@ export async function tradeView(): Promise<TradeView> {
     db.prepare(`SELECT id, created_at, ticker, to_char(expiry, 'YYYY-MM-DD') AS expiry, strike, shown_price, exit_limit, size_mode,
       size_value, status, qty, entry_price, entry_fill, exit_fill, note, updated_at FROM straddle_orders ORDER BY id DESC LIMIT 50`).all(),
     db.prepare(`SELECT ticker, to_char(expiry, 'YYYY-MM-DD') AS expiry, strike, quoted_at, spot, sum_ask, sum_bid, ev_pct,
-      ev_pct_day, ev_usd_day, error FROM straddle_quotes WHERE quoted_at > now() - interval '7 days'`).all(),
+      ev_pct_day, ev_usd_day, min_oi, min_vol, error FROM straddle_quotes WHERE quoted_at > now() - interval '7 days'`).all(),
     db.prepare(`SELECT requested_at, done_at, n, error FROM straddle_recalc WHERE id = 1`).get(),
   ]);
   return { account: (account as PaperAccount | undefined) ?? null, sizing: (sizing as Sizing | undefined) ?? DEFAULT_SIZING,
