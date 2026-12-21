@@ -109,7 +109,9 @@ export default function StraddleScanner() {
   const start = from ? new Date(from + 'T00:00:00Z') : back(end, Math.max(1, count), unit);
   const fetchFrom = bucket(iso(start), iv);
   const tickers = rows.map(r => r.ticker).sort().join(',');
-  const bars = useJson<Record<string, Bar[]>>(tickers ? `/api/admin/straddles/bars?tickers=${encodeURIComponent(tickers)}&from=${fetchFrom}` : null);
+  // the bars reload after each Recalculate (it writes today's Webull candle)
+  const barsVersion = rc?.done_at ?? '';
+  const bars = useJson<Record<string, Bar[]>>(tickers ? `/api/admin/straddles/bars?tickers=${encodeURIComponent(tickers)}&from=${fetchFrom}&v=${encodeURIComponent(barsVersion)}` : null);
   const endIso = iso(end);
 
   const current = scan.data?.run;
