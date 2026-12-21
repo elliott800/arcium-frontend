@@ -21,6 +21,7 @@
 .card.card.card { border: 1px solid var(--line-strong); box-shadow: 0 1px 3px color-mix(in srgb, var(--text) 12%, transparent); }
 .head { display: flex; align-items: baseline; gap: 8px; }
 .head :global(.m-badge) { margin-left: auto; }
+.head :global(.m-badge) + :global(.m-badge) { margin-left: 0; }
 .tic { font-size: 16px; }
 .kv { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 0; font-size: 13px; font-variant-numeric: tabular-nums; }
 .kv dt { color: var(--muted); font-weight: 600; }

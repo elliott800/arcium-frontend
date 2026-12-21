@@ -60,6 +60,8 @@ const shortDay = (d: string, iv: Interval) => iv === 'M'
 
 export default function StraddleScanner() {
   const now = useNow(60000);
+  // '' = the most recent calculation (the latest scan, or its Recalculate if newer); 'current' = the Recalculate;
+  // otherwise a scan's run_at
   const [run, setRun] = useState('');
   const [iv, setIv] = useState<Interval>('D');
   const [count, setCount] = useState(3);
@@ -69,7 +71,7 @@ export default function StraddleScanner() {
   const [sort, setSort] = useState<SortKey>('ev_pct');
 
   const scan = useJson<{ runs: ScanRun[]; run: ScanRun | null; rows: ScanRow[] }>(
-    `/api/admin/straddles${run ? `?run=${encodeURIComponent(run)}` : ''}`, 5 * 60000);
+    `/api/admin/straddles${run && run !== 'current' ? `?run=${encodeURIComponent(run)}` : ''}`, 5 * 60000);
   // the server's bridge refreshes orders, positions and the account from Webull every ~3 s; the panel follows
   const trade = useJson<TradeView>('/api/admin/straddles/trade', 3000);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -86,10 +88,21 @@ export default function StraddleScanner() {
       : { ok: false, text: res.data?.error || 'The request failed.' });
     trade.reload();
   };
+  // "Current": the latest scan's straddles at the last Recalculate's live prices, offered once that is newer than the scan
+  const latest = scan.data?.runs?.[0] ?? null;
+  const currentAt = rc?.done_at && latest && rc.done_at > latest.run_at ? rc.done_at : null;
+  const live = !!currentAt && (run === 'current' || (run === '' && !!scan.data?.run && scan.data.run.run_at === latest?.run_at));
   const rows = useMemo(() => {
-    const r = [...(scan.data?.rows ?? [])];
+    let r = [...(scan.data?.rows ?? [])];
+    if (live) r = r.map(row => {
+      const q = liveFor(quotes, row);
+      if (!q) return row;
+      const dte = Math.max(0, Math.round((Date.parse(row.expiry + 'T00:00:00Z') - Date.parse(iso(new Date()) + 'T00:00:00Z')) / 864e5));
+      return { ...row, sum_atm: q.sum_ask ?? row.sum_atm, spot: q.spot ?? row.spot, dte, ev_pct: q.ev_pct ?? row.ev_pct,
+        ev_pct_day: q.ev_pct_day ?? row.ev_pct_day, ev_usd_day: q.ev_usd_day ?? row.ev_usd_day };
+    });
     return sort === 'ticker' ? r.sort((a, b) => name(a.ticker).localeCompare(name(b.ticker))) : r.sort((a, b) => b[sort] - a[sort]);
-  }, [scan.data, sort]);
+  }, [scan.data, sort, live, quotes]);
 
   // the range every chart shows
   const end = to ? new Date(to + 'T00:00:00Z') : new Date(now);
@@ -110,7 +123,8 @@ export default function StraddleScanner() {
 
       <div className={`m-card ${css.controls}`} role="group" aria-label="Scan and chart controls">
         <label className={css.ctl}>Scan
-          <select className="m-input" value={current ? new Date(current.run_at).toISOString() : ''} onChange={e => setRun(e.target.value)}>
+          <select className="m-input" value={live ? 'current' : current ? new Date(current.run_at).toISOString() : ''} onChange={e => setRun(e.target.value)}>
+            {currentAt && <option value="current">Current · recalculated {etTime(currentAt)} · live prices</option>}
             {(scan.data?.runs ?? []).map(r => (
               <option key={r.run_at} value={new Date(r.run_at).toISOString()}>
                 {etTime(r.run_at)} · {r.session === 'open' ? 'open' : '1h before close'} · {r.n}
@@ -145,7 +159,8 @@ export default function StraddleScanner() {
       </div>
 
       <p className="m-muted">
-        {current ? <>Scan of {etTime(current.run_at)} ({ago(current.run_at)}): {rows.length} straddles. </> : scan.data ? 'No scans loaded yet. ' : 'Loading… '}
+        {live && current && currentAt ? <>Current: the {etTime(current.run_at)} scan&apos;s {rows.length} straddles at live prices from {ago(currentAt)}; EV, gain per day and the buy size use them. </>
+          : current ? <>Scan of {etTime(current.run_at)} ({ago(current.run_at)}): {rows.length} straddles. </> : scan.data ? 'No scans loaded yet. ' : 'Loading… '}
         Charts: {shortDay(iso(start), 'D')}, {start.getUTCFullYear()} to {shortDay(endIso, 'D')}, {end.getUTCFullYear()}, one bar per {iv === 'D' ? 'day' : iv === 'W' ? 'week' : 'month'}.
         Candles: green closed up, red closed down. Dashed line: strike. Dotted lines: strike ± limit.
         {bars.error && <span className="m-error"> Bars: {bars.error}</span>}
@@ -153,7 +168,7 @@ export default function StraddleScanner() {
 
       <div className={css.grid}>
         {rows.map(r => (
-          <Card key={r.ticker} row={r} iv={iv} quote={liveFor(quotes, r)} depth={quotes.get(qkey(r.ticker, r.expiry, r.strike)) ?? null} bars={resample((bars.data?.[r.ticker] ?? []).filter(b => b[0] <= endIso), iv)}
+          <Card key={r.ticker} row={r} iv={iv} quote={live ? null : liveFor(quotes, r)} liveAt={live ? liveFor(quotes, r)?.quoted_at ?? null : null} depth={quotes.get(qkey(r.ticker, r.expiry, r.strike)) ?? null} bars={resample((bars.data?.[r.ticker] ?? []).filter(b => b[0] <= endIso), iv)}
             sizing={trade.data?.sizing ?? null} equity={trade.data?.account?.equity ?? null} onBuy={buy}
             pending={(trade.data?.orders ?? []).some(o => o.ticker === r.ticker && o.expiry === r.expiry && o.strike === r.strike
               && (o.status === 'requested' || o.status === 'entry_open'))} />
@@ -172,8 +187,8 @@ function liveFor(quotes: Map<string, StraddleQuote>, r: ScanRow): StraddleQuote 
 }
 
 // ── one recommendation ──
-function Card({ row: r, quote: q, depth, bars, iv, sizing, equity, onBuy, pending }: {
-  row: ScanRow; quote: StraddleQuote | null; depth: StraddleQuote | null; bars: Bar[]; iv: Interval; sizing: Sizing | null; equity: number | null;
+function Card({ row: r, quote: q, liveAt, depth, bars, iv, sizing, equity, onBuy, pending }: {
+  row: ScanRow; quote: StraddleQuote | null; liveAt: string | null; depth: StraddleQuote | null; bars: Bar[]; iv: Interval; sizing: Sizing | null; equity: number | null;
   onBuy: (r: ScanRow) => void; pending: boolean;
 }) {
   return (
@@ -181,6 +196,7 @@ function Card({ row: r, quote: q, depth, bars, iv, sizing, equity, onBuy, pendin
       <header className={css.head}>
         <strong className={css.tic}>{name(r.ticker)}</strong>
         <span className="m-muted">{usd(r.spot)}</span>
+        {liveAt && <span className="m-badge" title="Prices from the last Recalculate">live {ago(liveAt)}</span>}
         <span className={`m-badge ${r.ev_pct > 0 ? 'good' : 'bad'}`} title="EV return">EV {pct(r.ev_pct)}</span>
       </header>
       <dl className={css.kv}>
@@ -198,7 +214,7 @@ function Card({ row: r, quote: q, depth, bars, iv, sizing, equity, onBuy, pendin
           {q.spot != null && <><dt>Spot now</dt><dd>{usd(q.spot)}</dd></>}
         </dl>)}
       <Chart bars={bars} iv={iv} strike={r.strike} limit={r.limit_price} label={name(r.ticker)} />
-      <TradeButton row={r} price={q?.sum_ask ?? r.sum_atm} live={!!q} sizing={sizing} equity={equity} onBuy={onBuy} pending={pending} />
+      <TradeButton row={r} price={q?.sum_ask ?? r.sum_atm} live={!!q || !!liveAt} sizing={sizing} equity={equity} onBuy={onBuy} pending={pending} />
     </article>
   );
 }
