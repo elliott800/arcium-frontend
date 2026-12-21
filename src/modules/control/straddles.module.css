@@ -79,3 +79,22 @@
 .book.book.book { border: 1px solid var(--line-strong); }
 .tabs { justify-self: start; }
 .bookNote { margin: 0; font-size: 13px; font-variant-numeric: tabular-nums; }
+
+/* live bid · mid · ask, Exit and Modify */
+.bma { display: inline-flex; gap: 6px; white-space: nowrap; font-variant-numeric: tabular-nums; align-items: center; }
+.bma small { font-size: 10px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin-right: 2px; }
+.bmaBtn { border: 1px solid var(--line-strong); background: var(--surface); color: var(--text); border-radius: 6px;
+  padding: 4px 8px; font: inherit; font-size: 13px; cursor: pointer; font-variant-numeric: tabular-nums; }
+.bmaBtn:hover { border-color: var(--accent); }
+.bmaBtn.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.bmaBtn.on small { color: inherit; }
+.confirm { display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; }
+.exitBtn.exitBtn { border-color: var(--bad); color: var(--bad); font-weight: 600; }
+.actNote { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.modify { border: 2px solid var(--accent); border-radius: 10px; padding: 12px; display: grid; gap: 8px;
+  background: color-mix(in srgb, var(--accent) 7%, var(--surface)); }
+.modify p { margin: 0; font-size: 13px; }
+.modifyHead { display: flex; gap: 12px; flex-wrap: wrap; align-items: baseline; }
+.modifyRow { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.priceBox { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; }
+.priceBox input { width: 110px; font-size: 16px; padding: 6px 8px; font-variant-numeric: tabular-nums; }

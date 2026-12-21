@@ -90,6 +90,18 @@ function ensureTrade(): Promise<void> {
       legs text, qty double precision, cost_price double precision, last_price double precision, cost double precision,
       market_value double precision, upl double precision, upl_rate double precision, day_pl double precision,
       updated_at timestamptz NOT NULL DEFAULT now())`);
+    // Modify (an open order's limit) and Exit (a straddle position at the bid, GTC); the bridge sends each once
+    await db.exec(`CREATE TABLE IF NOT EXISTS straddle_actions (
+      id bigserial PRIMARY KEY, created_at timestamptz NOT NULL DEFAULT now(), created_by text, kind text NOT NULL,
+      order_id bigint, position_id text, ticker text, expiry date, strike double precision, qty double precision,
+      price double precision, cost_price double precision, status text NOT NULL DEFAULT 'requested', note text,
+      done_at timestamptz)`);
+    // live Webull bid / ask / mid for open orders and held straddles, rewritten on each bridge pass
+    await db.exec(`CREATE TABLE IF NOT EXISTS straddle_live (
+      ticker text NOT NULL, expiry date NOT NULL, strike double precision NOT NULL, call_bid double precision,
+      call_ask double precision, put_bid double precision, put_ask double precision, bid double precision,
+      ask double precision, mid double precision, delay_min integer, quoted_at timestamptz NOT NULL DEFAULT now(),
+      PRIMARY KEY (ticker, expiry, strike))`);
   })().catch(e => { tradeReady = null; throw e; });
   return tradeReady;
 }
@@ -115,16 +127,27 @@ export interface PaperPosition {
   legs: string; qty: number | null; cost_price: number | null; last_price: number | null; cost: number | null;
   market_value: number | null; upl: number | null; upl_rate: number | null; day_pl: number | null; updated_at: string;
 }
+/** Live Webull quote for a straddle (summed call + put bid and ask, and the mid). */
+export interface LiveQuote {
+  ticker: string; expiry: string; strike: number; bid: number | null; ask: number | null; mid: number | null;
+  call_bid: number | null; call_ask: number | null; put_bid: number | null; put_ask: number | null;
+  delay_min: number | null; quoted_at: string;
+}
+/** A Modify or Exit sent from the panel, and what the broker said. */
+export interface TradeAction {
+  id: number; created_at: string; kind: 'modify' | 'exit'; order_id: number | null; position_id: string | null;
+  ticker: string | null; price: number | null; status: string; note: string | null; done_at: string | null;
+}
 export interface TradeView {
   account: PaperAccount | null; sizing: Sizing; orders: StraddleOrder[]; quotes: StraddleQuote[]; recalc: RecalcState | null;
-  positions: PaperPosition[];
+  positions: PaperPosition[]; live: LiveQuote[]; actions: TradeAction[];
 }
 const DEFAULT_SIZING: Sizing = { mode: 'usd', value: 1000 };
 
 export async function tradeView(): Promise<TradeView> {
   await ensureTrade();
   const db = getDb();
-  const [account, sizing, orders, quotes, recalc, positions] = await Promise.all([
+  const [account, sizing, orders, quotes, recalc, positions, live, actions] = await Promise.all([
     db.prepare(`SELECT cash, market_value, equity, unrealized_pl, account_class, error, updated_at FROM straddle_account WHERE id = 1`).get(),
     db.prepare(`SELECT mode, value FROM straddle_sizing WHERE id = 1`).get(),
     db.prepare(`SELECT id, created_at, ticker, to_char(expiry, 'YYYY-MM-DD') AS expiry, strike, shown_price, exit_limit, size_mode,
@@ -134,10 +157,49 @@ export async function tradeView(): Promise<TradeView> {
     db.prepare(`SELECT requested_at, done_at, n, error FROM straddle_recalc WHERE id = 1`).get(),
     db.prepare(`SELECT position_id, symbol, strategy, instrument_type, to_char(expiry, 'YYYY-MM-DD') AS expiry, strike, legs, qty,
       cost_price, last_price, cost, market_value, upl, upl_rate, day_pl, updated_at FROM straddle_positions ORDER BY symbol`).all(),
+    db.prepare(`SELECT ticker, to_char(expiry, 'YYYY-MM-DD') AS expiry, strike, bid, ask, mid, call_bid, call_ask, put_bid,
+      put_ask, delay_min, quoted_at FROM straddle_live WHERE quoted_at > now() - interval '1 day'`).all(),
+    db.prepare(`SELECT id, created_at, kind, order_id, position_id, ticker, price, status, note, done_at FROM straddle_actions
+      WHERE created_at > now() - interval '1 day' ORDER BY id DESC LIMIT 30`).all(),
   ]);
   return { account: (account as PaperAccount | undefined) ?? null, sizing: (sizing as Sizing | undefined) ?? DEFAULT_SIZING,
     orders: orders as unknown as StraddleOrder[], quotes: quotes as unknown as StraddleQuote[],
-    recalc: (recalc as RecalcState | undefined) ?? null, positions: positions as unknown as PaperPosition[] };
+    recalc: (recalc as RecalcState | undefined) ?? null, positions: positions as unknown as PaperPosition[],
+    live: live as unknown as LiveQuote[], actions: actions as unknown as TradeAction[] };
+}
+
+/** Exit a straddle position: the bridge sells it at the live bid (Webull), GTC, or reprices an open sell already on it. */
+export async function requestExit(positionId: string, by: string): Promise<{ ok: true } | { error: string }> {
+  await ensureTrade();
+  const db = getDb();
+  const pos = await db.prepare(`SELECT symbol, to_char(expiry, 'YYYY-MM-DD') AS expiry, strike, qty, cost_price, legs, strategy
+    FROM straddle_positions WHERE position_id = ?`).get(positionId) as
+    { symbol: string; expiry: string | null; strike: number | null; qty: number | null; cost_price: number | null; strategy: string } | undefined;
+  if (!pos) return { error: 'That position is no longer in the account.' };
+  if (pos.strategy !== 'STRADDLE' || !pos.expiry || pos.strike == null) return { error: 'Only straddle positions can be exited here.' };
+  if (!pos.qty || pos.qty < 1) return { error: 'No contracts to sell.' };
+  const busy = await db.prepare(`SELECT 1 FROM straddle_actions WHERE position_id = ? AND status IN ('requested', 'sent')
+    AND created_at > now() - interval '10 minutes'`).get(positionId);
+  if (busy) return { error: `${pos.symbol}: an exit is already on its way.` };
+  await db.prepare(`INSERT INTO straddle_actions (created_by, kind, position_id, ticker, expiry, strike, qty, cost_price)
+    VALUES (?, 'exit', ?, ?, ?::date, ?, ?, ?)`).run(by, positionId, pos.symbol, pos.expiry, pos.strike, pos.qty, pos.cost_price);
+  return { ok: true };
+}
+
+/** A new limit price for an open entry or exit order (the bridge replaces it at Webull; quantity and TIF stay). */
+export async function requestModify(orderId: number, price: number, by: string): Promise<{ ok: true } | { error: string }> {
+  await ensureTrade();
+  const db = getDb();
+  const o = await db.prepare(`SELECT ticker, to_char(expiry, 'YYYY-MM-DD') AS expiry, strike, status FROM straddle_orders WHERE id = ?`)
+    .get(orderId) as { ticker: string; expiry: string; strike: number; status: string } | undefined;
+  if (!o) return { error: 'That order was not found.' };
+  if (o.status !== 'entry_open' && o.status !== 'exit_open') return { error: 'Only an open entry or exit can be modified.' };
+  const busy = await db.prepare(`SELECT 1 FROM straddle_actions WHERE order_id = ? AND status IN ('requested', 'sent')
+    AND created_at > now() - interval '10 minutes'`).get(orderId);
+  if (busy) return { error: 'A change to that order is already on its way.' };
+  await db.prepare(`INSERT INTO straddle_actions (created_by, kind, order_id, ticker, expiry, strike, price)
+    VALUES (?, 'modify', ?, ?, ?::date, ?, ?)`).run(by, orderId, o.ticker, o.expiry, o.strike, Math.round(price * 100) / 100);
+  return { ok: true };
 }
 
 /** Ask the server's bridge for live quotes (latest scan + open orders); it answers within about a minute. */

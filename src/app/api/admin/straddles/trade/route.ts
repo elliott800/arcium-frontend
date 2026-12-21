@@ -4,9 +4,11 @@
 // POST { action: 'order', run_at, ticker }                    buy that scan row's straddle (prices from the stored scan)
 // POST { action: 'withdraw', id }                             take back a request not yet sent
 // POST { action: 'recalc' }                                   live quotes for the cards and open orders (the bridge)
+// POST { action: 'exit', position_id }                        sell a straddle position at the live bid, GTC
+// POST { action: 'modify', id, price }                        a new limit for an open entry or exit order
 import { type NextRequest, NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/auth';
-import { requestOrder, requestRecalc, setSizing, tradeView, withdrawOrder } from '@/lib/straddles';
+import { requestExit, requestModify, requestOrder, requestRecalc, setSizing, tradeView, withdrawOrder } from '@/lib/straddles';
 
 export const dynamic = 'force-dynamic';
 
@@ -42,6 +44,19 @@ export async function POST(req: NextRequest) {
   if (b.action === 'recalc') {
     await requestRecalc(admin.username);
     return NextResponse.json({ ok: true });
+  }
+  if (b.action === 'exit') {
+    const id = String(b.position_id ?? '');
+    if (!/^[A-Za-z0-9_\-]{1,64}$/.test(id)) return NextResponse.json({ error: 'position_id required' }, { status: 400 });
+    const r = await requestExit(id, admin.username);
+    return 'error' in r ? NextResponse.json(r, { status: 409 }) : NextResponse.json(r);
+  }
+  if (b.action === 'modify') {
+    const id = Number(b.id), price = Number(b.price);
+    if (!Number.isInteger(id) || !Number.isFinite(price) || price < 0.01 || price > 100000)
+      return NextResponse.json({ error: 'Price: from 0.01 up.' }, { status: 400 });
+    const r = await requestModify(id, price, admin.username);
+    return 'error' in r ? NextResponse.json(r, { status: 409 }) : NextResponse.json(r);
   }
   if (b.action === 'withdraw') {
     const ok = await withdrawOrder(Number(b.id));

@@ -8,7 +8,7 @@
 // server's trader bridge places it within about a minute and sets the sell limit once it fills (/api/admin/straddles/trade).
 import { useMemo, useState } from 'react';
 import { Page, Notice, Table, postJson, useJson, useNow, ago } from '@/ui/kit';
-import type { PaperAccount, PaperPosition, RecalcState, ScanRow, ScanRun, Sizing, StraddleOrder, StraddleQuote, TradeView } from '@/lib/straddles';
+import type { LiveQuote, PaperAccount, PaperPosition, RecalcState, ScanRow, ScanRun, Sizing, StraddleOrder, StraddleQuote, TradeAction, TradeView } from '@/lib/straddles';
 import css from './straddles.module.css';
 
 type Interval = 'D' | 'W' | 'M';
@@ -177,7 +177,8 @@ export default function StraddleScanner() {
         ))}
       </div>
 
-      <Book orders={trade.data?.orders ?? []} positions={trade.data?.positions ?? []} quotes={quotes} onChanged={trade.reload} />
+      <Book orders={trade.data?.orders ?? []} positions={trade.data?.positions ?? []} quotes={quotes}
+        live={trade.data?.live ?? []} actions={trade.data?.actions ?? []} onChanged={trade.reload} />
     </Page>
   );
 }
@@ -410,12 +411,16 @@ function nowValue(o: StraddleOrder, quotes: Map<string, StraddleQuote>): { now: 
   return { now: o.status === 'requested' || o.status === 'entry_open' ? q.sum_ask : null, pl: null };
 }
 
-/** Orders and Positions, two tabs in one panel. */
-function Book({ orders, positions, quotes, onChanged }: {
-  orders: StraddleOrder[]; positions: PaperPosition[]; quotes: Map<string, StraddleQuote>; onChanged: () => void;
+/** Orders and Positions, two tabs in one panel. Live bid / mid / ask (Webull) beside open orders and held straddles;
+ *  Exit sells a straddle position at the bid (GTC); Modify gives an open order a new limit. */
+function Book({ orders, positions, quotes, live, actions, onChanged }: {
+  orders: StraddleOrder[]; positions: PaperPosition[]; quotes: Map<string, StraddleQuote>; live: LiveQuote[];
+  actions: TradeAction[]; onChanged: () => void;
 }) {
   const [tab, setTab] = useState<'orders' | 'positions'>('orders');
+  const liveMap = useMemo(() => new Map(live.map(q => [qkey(q.ticker, q.expiry, q.strike), q])), [live]);
   const tabs: ['orders' | 'positions', string][] = [['orders', `Orders (${orders.length})`], ['positions', `Positions (${positions.length})`]];
+  const delay = live.find(q => q.delay_min)?.delay_min;
   return (
     <section className={`m-card ${css.book}`} aria-label="Webull paper orders and positions">
       <div className={`${css.seg} ${css.big} ${css.tabs}`} role="tablist" aria-label="Orders or positions">
@@ -424,25 +429,86 @@ function Book({ orders, positions, quotes, onChanged }: {
             className={tab === k ? css.on : ''} onClick={() => setTab(k)}>{label}</button>))}
       </div>
       <div role="tabpanel" id={`straddle-pane-${tab}`} aria-labelledby={`straddle-tab-${tab}`}>
-        {tab === 'orders' ? <Orders orders={orders} quotes={quotes} onChanged={onChanged} /> : <Positions positions={positions} />}
+        {tab === 'orders'
+          ? <Orders orders={orders} quotes={quotes} live={liveMap} actions={actions} onChanged={onChanged} />
+          : <Positions positions={positions} live={liveMap} actions={actions} onChanged={onChanged} />}
       </div>
+      {live.length > 0 && <p className={css.bookNote + ' m-muted'}>Bid · mid · ask: the straddle (call + put) from Webull
+        {delay ? `, ${delay} min delayed` : ''}, refreshed every few seconds.</p>}
     </section>
   );
 }
 
-function Positions({ positions }: { positions: PaperPosition[] }) {
+/** The straddle's live bid · mid · ask; with onPick each one is a button that sets the price. */
+function BidMidAsk({ q, onPick, picked }: { q: LiveQuote | undefined; onPick?: (v: number) => void; picked?: number | null }) {
+  if (!q) return <span className="m-muted">—</span>;
+  const parts: [string, number | null][] = [['bid', q.bid], ['mid', q.mid], ['ask', q.ask]];
+  return (
+    <span className={css.bma}>
+      {parts.map(([k, v]) => onPick && v != null && v > 0
+        ? <button key={k} type="button" className={`${css.bmaBtn} ${picked != null && Math.abs(picked - round2(v)) < 0.005 ? css.on : ''}`}
+            onClick={() => onPick(round2(v))} title={`Use the ${k}`}><small>{k}</small> {usd(v)}</button>
+        : <span key={k}><small>{k}</small> {usd(v)}</span>)}
+    </span>
+  );
+}
+const round2 = (v: number) => Math.round(v * 100) / 100;
+
+/** The latest Modify / Exit for a row, as a short status line. */
+function ActionNote({ a }: { a: TradeAction | undefined }) {
+  if (!a) return null;
+  const busy = a.status === 'requested' || a.status === 'sent';
+  return <span className={`m-badge ${busy ? 'warn' : a.status === 'done' ? 'good' : 'bad'} ${css.actNote}`}>
+    {busy ? `${a.kind === 'exit' ? 'exit' : 'change'} on its way…` : a.note ?? a.status}</span>;
+}
+const latestBy = (actions: TradeAction[], f: (a: TradeAction) => boolean) => actions.find(f);   // actions come newest first
+
+function Positions({ positions, live, actions, onChanged }: {
+  positions: PaperPosition[]; live: Map<string, LiveQuote>; actions: TradeAction[]; onChanged: () => void;
+}) {
+  const [confirm, setConfirm] = useState<string | null>(null);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   if (!positions.length) return <p className="m-muted">No positions in the paper account.</p>;
   const tot = (k: 'market_value' | 'upl' | 'day_pl') => positions.reduce((s, p) => s + (p[k] ?? 0), 0);
   const signed = (v: number | null, d = 0) => v == null ? '—'
     : <span className={v >= 0 ? css.up : css.down}>{v >= 0 ? '+' : ''}{usd(v, d)}</span>;
+  const lq = (p: PaperPosition) => p.expiry && p.strike != null ? live.get(qkey(p.symbol, p.expiry, p.strike)) : undefined;
+  const exit = async (p: PaperPosition) => {
+    setConfirm(null);
+    const r = await postJson('/api/admin/straddles/trade', { action: 'exit', position_id: p.position_id });
+    setMsg(r.ok ? { ok: true, text: `${p.symbol}: exit sent; it sells at the bid and stays working GTC until it fills.` }
+      : { ok: false, text: r.data?.error || 'The exit failed.' });
+    onChanged();
+  };
   return (
     <>
       <p className={css.bookNote}>
         Market value <strong>{usd(tot('market_value'), 0)}</strong> · unrealized P&amp;L {signed(tot('upl'))} · today {signed(tot('day_pl'))}
         {' '}· from Webull {ago(positions[0].updated_at)}
       </p>
+      <Notice msg={msg} />
       <Table rows={positions} rowKey={p => p.position_id} columns={[
         { key: 'symbol', label: 'Position', render: p => <strong>{p.symbol} {p.strike ?? ''} {p.expiry ?? ''}</strong> },
+        { key: 'exit', label: 'Exit', render: p => {
+          if (p.strategy !== 'STRADDLE') return <span className="m-muted">—</span>;
+          const a = latestBy(actions, x => x.kind === 'exit' && x.position_id === p.position_id);
+          const busy = a && (a.status === 'requested' || a.status === 'sent');
+          const bid = lq(p)?.bid;
+          if (confirm === p.position_id) return (
+            <span className={css.confirm}>
+              Sell {p.qty} @ {bid ? usd(bid) : 'the bid'} GTC?
+              <button type="button" className="m-btn primary" onClick={() => exit(p)}>Confirm</button>
+              <button type="button" className="m-btn" onClick={() => setConfirm(null)}>Cancel</button>
+            </span>);
+          return (
+            <span className={css.confirm}>
+              <button type="button" className={`m-btn ${css.exitBtn}`} disabled={!!busy} onClick={() => { setMsg(null); setConfirm(p.position_id); }}
+                title="Sell the whole position at the live bid (sum of both legs), as a GTC limit">
+                Exit @ {bid ? usd(bid) : 'bid'}</button>
+              <ActionNote a={a} />
+            </span>);
+        } },
+        { key: 'bma', label: 'Bid · Mid · Ask', render: p => <BidMidAsk q={lq(p)} /> },
         { key: 'strategy', label: 'Type', render: p => p.strategy.toLowerCase() },
         { key: 'qty', label: 'Qty', numeric: true },
         { key: 'cost_price', label: 'Cost', numeric: true, render: p => usd(p.cost_price) },
@@ -457,15 +523,35 @@ function Positions({ positions }: { positions: PaperPosition[] }) {
   );
 }
 
-function Orders({ orders, quotes, onChanged }: { orders: StraddleOrder[]; quotes: Map<string, StraddleQuote>; onChanged: () => void }) {
+const OPEN_ORDER = (o: StraddleOrder) => o.status === 'entry_open' || o.status === 'exit_open';
+
+function Orders({ orders, quotes, live, actions, onChanged }: {
+  orders: StraddleOrder[]; quotes: Map<string, StraddleQuote>; live: Map<string, LiveQuote>; actions: TradeAction[]; onChanged: () => void;
+}) {
+  const [editing, setEditing] = useState<number | null>(null);
   if (!orders.length) return <p className="m-muted">No orders yet.</p>;
   const withdraw = async (id: number) => { await postJson('/api/admin/straddles/trade', { action: 'withdraw', id }); onChanged(); };
+  const lq = (o: StraddleOrder) => live.get(qkey(o.ticker, o.expiry, o.strike));
+  const edited = orders.find(o => o.id === editing && OPEN_ORDER(o));
   return (
     <>
+      {edited && <ModifyOrder key={edited.id} order={edited} q={lq(edited)}
+        action={latestBy(actions, a => a.kind === 'modify' && a.order_id === edited.id)}
+        onClose={() => setEditing(null)} onChanged={onChanged} />}
       <Table rows={orders} rowKey={o => String(o.id)} columns={[
         { key: 'created_at', label: 'Placed', render: o => ago(o.created_at) },
         { key: 'ticker', label: 'Straddle', render: o => <strong>{name(o.ticker)} {o.strike} {o.expiry}</strong> },
         { key: 'status', label: 'Status', render: o => { const [t, c] = STATUS[o.status] ?? [o.status, '']; return <span className={`m-badge ${c}`}>{t}</span>; } },
+        { key: 'id', label: '', render: o => o.status === 'requested'
+          ? <button type="button" className="m-btn" onClick={() => withdraw(o.id)}>Withdraw</button>
+          : OPEN_ORDER(o)
+            ? <span className={css.confirm}>
+                <button type="button" className={`m-btn ${editing === o.id ? 'primary' : ''}`} aria-expanded={editing === o.id}
+                  onClick={() => setEditing(editing === o.id ? null : o.id)}>Modify</button>
+                <ActionNote a={latestBy(actions, a => a.kind === 'modify' && a.order_id === o.id)} />
+              </span>
+            : null },
+        { key: 'bma', label: 'Bid · Mid · Ask', render: o => OPEN_ORDER(o) || o.status === 'requested' ? <BidMidAsk q={lq(o)} /> : <span className="m-muted">—</span> },
         { key: 'qty', label: 'Qty', numeric: true, render: o => o.qty ?? '—' },
         { key: 'entry_price', label: 'Entry limit', numeric: true, render: o => usd(o.entry_price ?? o.shown_price) },
         { key: 'entry_fill', label: 'Filled', numeric: true, render: o => usd(o.entry_fill) },
@@ -476,9 +562,50 @@ function Orders({ orders, quotes, onChanged }: { orders: StraddleOrder[]; quotes
         { key: 'exit_limit', label: 'Sell limit', numeric: true, render: o => usd(o.exit_limit) },
         { key: 'exit_fill', label: 'Sold', numeric: true, render: o => usd(o.exit_fill) },
         { key: 'note', label: 'Note', render: o => <span className="m-muted">{o.note ?? ''}</span> },
-        { key: 'id', label: '', render: o => o.status === 'requested'
-          ? <button type="button" className="m-btn" onClick={() => withdraw(o.id)}>Withdraw</button> : null },
       ]} />
     </>
+  );
+}
+
+/** Modify an open order: the live bid / mid / ask (click one to use it) and a price box. */
+function ModifyOrder({ order: o, q, action, onClose, onChanged }: {
+  order: StraddleOrder; q: LiveQuote | undefined; action: TradeAction | undefined; onClose: () => void; onChanged: () => void;
+}) {
+  const buying = o.status === 'entry_open';
+  const current = buying ? o.entry_price ?? o.shown_price : o.exit_limit;
+  const [price, setPrice] = useState(current != null ? current.toFixed(2) : '');
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const n = Number(price);
+  const valid = price !== '' && Number.isFinite(n) && n >= 0.01;
+  const save = async () => {
+    if (!valid) return;
+    const r = await postJson('/api/admin/straddles/trade', { action: 'modify', id: o.id, price: n });
+    setMsg(r.ok ? { ok: true, text: `Sent: ${buying ? 'buy' : 'sell'} limit to ${usd(n)}. It changes at Webull within a few seconds.` }
+      : { ok: false, text: r.data?.error || 'Not sent.' });
+    onChanged();
+  };
+  const busy = action && (action.status === 'requested' || action.status === 'sent');
+  return (
+    <div className={css.modify} role="group" aria-label={`Modify ${o.ticker} order`}>
+      <div className={css.modifyHead}>
+        <strong>Modify {buying ? 'entry (BUY, DAY)' : 'exit (SELL, GTC)'} · {name(o.ticker)} {o.strike} {o.expiry} · {o.qty ?? '—'} contracts</strong>
+        <span className="m-muted">limit now {usd(current)}</span>
+      </div>
+      <div className={css.modifyRow}>
+        <BidMidAsk q={q} onPick={v => setPrice(v.toFixed(2))} picked={valid ? n : null} />
+        <label className={css.priceBox}>New limit
+          <input type="number" inputMode="decimal" min={0.01} step={0.01} value={price}
+            onChange={e => setPrice(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') save(); }} />
+        </label>
+        <button type="button" className="m-btn primary" disabled={!valid || !!busy || n === current} onClick={save}>Save</button>
+        <button type="button" className="m-btn" onClick={onClose}>Close</button>
+        <ActionNote a={action} />
+      </div>
+      {q && valid && <p className="m-muted">
+        {buying ? (n >= (q.ask ?? Infinity) ? 'At or above the ask: should fill now.' : 'Below the ask: waits for the price to come to it.')
+          : (n <= (q.bid ?? -Infinity) ? 'At or below the bid: should fill now.' : 'Above the bid: waits GTC for the price to come to it.')}
+      </p>}
+      <Notice msg={msg} />
+    </div>
   );
 }
