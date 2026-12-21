@@ -147,7 +147,7 @@ export default function StraddleScanner() {
       <p className="m-muted">
         {current ? <>Scan of {etTime(current.run_at)} ({ago(current.run_at)}): {rows.length} straddles. </> : scan.data ? 'No scans loaded yet. ' : 'Loading… '}
         Charts: {shortDay(iso(start), 'D')}, {start.getUTCFullYear()} to {shortDay(endIso, 'D')}, {end.getUTCFullYear()}, one bar per {iv === 'D' ? 'day' : iv === 'W' ? 'week' : 'month'}.
-        Dashed line: strike. Dotted lines: strike ± limit.
+        Candles: green closed up, red closed down. Dashed line: strike. Dotted lines: strike ± limit.
         {bars.error && <span className="m-error"> Bars: {bars.error}</span>}
       </p>
 
@@ -203,43 +203,61 @@ function Card({ row: r, quote: q, depth, bars, iv, sizing, equity, onBuy, pendin
   );
 }
 
-// ── the chart: close line, strike and strike ± limit, hover for a bar's values ──
-const W = 320, H = 140, PL = 4, PR = 52, PT = 8, PB = 20;
+// ── the chart: OHLC candles or a close line (toggle, top left), strike and strike ± limit, hover for a bar ──
+const W = 320, H = 164, PL = 4, PR = 52, PT = 28, PB = 20;     // PT leaves the top strip for the toggle
+type Kind = 'candles' | 'line';
 function Chart({ bars, iv, strike, limit, label }: { bars: Bar[]; iv: Interval; strike: number; limit: number; label: string }) {
   const [hover, setHover] = useState<number | null>(null);
+  const [kind, setKind] = useState<Kind>('candles');
   if (bars.length < 2) return <div className={css.empty}>No bars for this range.</div>;
   const lo = Math.min(...bars.map(b => b[3]), strike - limit), hi = Math.max(...bars.map(b => b[2]), strike + limit);
   const pad = (hi - lo) * 0.04 || 1;
   const y = (v: number) => PT + (1 - (v - (lo - pad)) / (hi - lo + 2 * pad)) * (H - PT - PB);
-  const x = (i: number) => PL + (i / (bars.length - 1)) * (W - PL - PR);
+  // one slot per bar; the candle body takes ~65% of it, at least a hairline
+  const slot = (W - PL - PR) / bars.length;
+  const x = (i: number) => PL + (i + 0.5) * slot;
+  const bw = Math.max(0.8, Math.min(9, slot * 0.65));
   const line = bars.map((b, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(b[4]).toFixed(1)}`).join('');
+  const next: Kind = kind === 'candles' ? 'line' : 'candles';
   const refs: [number, string, string][] = [[strike + limit, '+L', css.lim], [strike, 'K', css.strike], [strike - limit, '−L', css.lim]];
   const h = hover != null ? bars[hover] : null;
   const move = (e: React.PointerEvent<SVGSVGElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
     const px = ((e.clientX - r.left) / r.width) * W;
-    setHover(Math.max(0, Math.min(bars.length - 1, Math.round(((px - PL) / (W - PL - PR)) * (bars.length - 1)))));
+    setHover(Math.max(0, Math.min(bars.length - 1, Math.floor((px - PL) / slot))));
   };
   return (
     <figure className={css.fig}>
+      <button type="button" className={css.kindBtn} onClick={() => setKind(next)}
+        aria-label={`Show a ${next === 'line' ? 'line chart' : 'candle chart'}`} title={next === 'line' ? 'Line chart' : 'Candles'}>
+        {next === 'line'
+          ? <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1 12 L5 7 L9 9 L15 3" /></svg>
+          : <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 1 V15 M12 3 V13" /><rect x="2" y="4" width="4" height="7" /><rect x="10" y="6" width="4" height="4" /></svg>}
+      </button>
       <svg viewBox={`0 0 ${W} ${H}`} className={css.svg} role="img" onPointerMove={move} onPointerLeave={() => setHover(null)}
-        aria-label={`${label}: ${bars.length} ${iv === 'D' ? 'daily' : iv === 'W' ? 'weekly' : 'monthly'} closes from ${bars[0][0]} to ${bars[bars.length - 1][0]}, last ${bars[bars.length - 1][4]}`}>
+        aria-label={`${label}: ${bars.length} ${iv === 'D' ? 'daily' : iv === 'W' ? 'weekly' : 'monthly'} ${kind === 'candles' ? 'candles' : 'closes'} from ${bars[0][0]} to ${bars[bars.length - 1][0]}, last ${bars[bars.length - 1][4]}`}>
         {refs.map(([v, t, c]) => (
           <g key={t}>
             <line x1={PL} x2={W - PR} y1={y(v)} y2={y(v)} className={c} />
             <text x={W - PR + 4} y={y(v) + 3.5} className={css.axis}>{t} {v.toFixed(v < 100 ? 2 : 0)}</text>
           </g>))}
-        <path d={line} className={css.line} />
+        {hover != null && <rect x={x(hover) - slot / 2} y={PT} width={slot} height={H - PT - PB} className={css.hoverBand} />}
+        {kind === 'line' && <path d={line} className={css.line} />}
+        {kind === 'line' && h && hover != null && <circle cx={x(hover)} cy={y(h[4])} r={3.5} className={css.dot} />}
+        {kind === 'candles' && bars.map(([d, o, hi, l, c], i) => {
+          const up = c >= o, top = y(Math.max(o, c)), bot = y(Math.min(o, c));
+          return (
+            <g key={d} className={up ? css.candleUp : css.candleDown}>
+              <line x1={x(i)} x2={x(i)} y1={y(hi)} y2={y(l)} className={css.wick} />
+              <rect x={x(i) - bw / 2} y={top} width={bw} height={Math.max(1, bot - top)} className={css.body} />
+            </g>);
+        })}
         <text x={PL} y={H - 4} className={css.axis}>{shortDay(bars[0][0], iv)}</text>
         <text x={W - PR} y={H - 4} className={css.axis} textAnchor="end">{shortDay(bars[bars.length - 1][0], iv)}</text>
-        {h && hover != null && (
-          <g>
-            <line x1={x(hover)} x2={x(hover)} y1={PT} y2={H - PB} className={css.cross} />
-            <circle cx={x(hover)} cy={y(h[4])} r={4} className={css.dot} />
-          </g>)}
       </svg>
       <figcaption className={css.tip} aria-live="polite">
-        {h ? <>{shortDay(h[0], 'D')} {h[0].slice(0, 4)} · O {h[1].toFixed(2)} H {h[2].toFixed(2)} L {h[3].toFixed(2)} <strong>C {h[4].toFixed(2)}</strong></>
+        {h ? <>{shortDay(h[0], 'D')} {h[0].slice(0, 4)} · O {h[1].toFixed(2)} H {h[2].toFixed(2)} L {h[3].toFixed(2)} <strong>C {h[4].toFixed(2)}</strong>
+              {' '}<span className={h[4] >= h[1] ? css.up : css.down}>{pct((h[4] / h[1] - 1) * 100, 2)}</span></>
           : <>Last close <strong>{bars[bars.length - 1][4].toFixed(2)}</strong> · hover for a bar</>}
       </figcaption>
     </figure>
