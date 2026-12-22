@@ -205,9 +205,9 @@ function Card({ row: r, quote: q, liveAt, depth, bars, iv, sizing, equity, onBuy
       <dl className={css.kv}>
         <dt>Expiry</dt><dd>{r.expiry} <span className="m-muted">({r.dte}d)</span></dd>
         <dt>Strike</dt><dd>{r.strike}</dd>
-        <dt>Sum ATM (ask)</dt><dd>{usd(r.sum_atm)} <span className="m-muted" title="The smaller of the call's and the put's open interest and volume, in thousands of contracts">
+        <dt>Entry</dt><dd>{usd(r.sum_atm)} <span className="m-muted" title="The smaller of the call's and the put's open interest and volume, in thousands of contracts">
           · OI {thou(depth?.min_oi)} · Vol {thou(depth?.min_vol)}</span></dd>
-        <dt>Limit (sell)</dt><dd>{usd(r.limit_price)}</dd>
+        <dt>Exit</dt><dd>{usd(r.limit_price)}</dd>
         <dt>Expected gain/day</dt><dd>{pct(r.ev_pct_day, 2)} <span className="m-muted">· {usd(r.ev_usd_day)}/contract</span></dd>
       </dl>
       {q && (
