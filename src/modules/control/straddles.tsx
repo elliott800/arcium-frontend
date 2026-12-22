@@ -299,16 +299,18 @@ function TradeButton({ row: r, price, live, sizing, equity, onBuy, pending }: {
   if (r.ticker.startsWith('^')) return <p className={css.tradeNote}>Index options (VIX) aren&apos;t traded from here.</p>;
   if (pending) return <p className={css.tradeNote}>An entry for this straddle is waiting; see Orders below.</p>;
   if (qty < 1) return <p className={css.tradeNote}>The entry size is below one contract ({usd(price * 100, 0)}).</p>;
-  const label = `Buy ${qty} straddle${qty > 1 ? 's' : ''} @ ${usd(price)}`;
+  const cost = usd(qty * price * 100, 0);
+  const label = `GEX · ${qty} contract${qty > 1 ? 's' : ''} · ≈ ${cost}`;
   return (
     <div className={css.trade}>
       {!arm
-        ? <button type="button" className="m-btn primary" onClick={() => setArm(true)}>{label}</button>
+        ? <button type="button" className="m-btn primary" onClick={() => setArm(true)}
+            aria-label={`Buy ${qty} ${name(r.ticker)} straddle${qty > 1 ? 's' : ''} for about ${cost}`}>{label}</button>
         : <>
-            <button type="button" className="m-btn primary" onClick={() => { setArm(false); onBuy(r); }}>Confirm: {label.toLowerCase()}</button>
+            <button type="button" className="m-btn primary" onClick={() => { setArm(false); onBuy(r); }}>Confirm {label}</button>
             <button type="button" className="m-btn" onClick={() => setArm(false)}>Cancel</button>
           </>}
-      <span className="m-muted">≈ {usd(qty * price * 100, 0)} · {live ? 'live ask' : 'scan price'} · then sell at {usd(r.limit_price)} (GTC)</span>
+      <span className="m-muted">buy @ {usd(price)} ({live ? 'live ask' : 'scan price'}) · then sell at {usd(r.limit_price)} (GTC)</span>
     </div>
   );
 }
