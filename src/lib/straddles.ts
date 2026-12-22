@@ -84,7 +84,7 @@ function ensureTrade(): Promise<void> {
       put_ask double precision, sum_ask double precision, sum_bid double precision, ev_pct double precision,
       ev_pct_day double precision, ev_usd_day double precision, error text, PRIMARY KEY (ticker, expiry, strike))`);
     await db.exec(`ALTER TABLE straddle_quotes ADD COLUMN IF NOT EXISTS min_oi integer, ADD COLUMN IF NOT EXISTS min_vol integer`);
-    // every position in the paper account, rewritten by the bridge on each pass (every ~3 s in market hours)
+    // every position in the paper account, rewritten by the bridge on each pass (every ~4 s in market hours)
     await db.exec(`CREATE TABLE IF NOT EXISTS straddle_positions (
       position_id text PRIMARY KEY, symbol text, strategy text, instrument_type text, expiry date, strike double precision,
       legs text, qty double precision, cost_price double precision, last_price double precision, cost double precision,

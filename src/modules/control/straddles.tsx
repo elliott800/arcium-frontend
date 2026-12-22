@@ -72,8 +72,8 @@ export default function StraddleScanner() {
 
   const scan = useJson<{ runs: ScanRun[]; run: ScanRun | null; rows: ScanRow[] }>(
     `/api/admin/straddles${run && run !== 'current' ? `?run=${encodeURIComponent(run)}` : ''}`, 5 * 60000);
-  // the server's bridge refreshes orders, positions and the account from Webull every ~3 s; the panel follows
-  const trade = useJson<TradeView>('/api/admin/straddles/trade', 3000);
+  // the server's bridge refreshes orders, positions and the account from Webull every ~4 s (Webull's rate limit); the panel follows
+  const trade = useJson<TradeView>('/api/admin/straddles/trade', 4000);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const rc = trade.data?.recalc;
   const recalcPending = !!rc?.requested_at && (!rc.done_at || rc.done_at < rc.requested_at);
