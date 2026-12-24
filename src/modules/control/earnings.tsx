@@ -1,7 +1,8 @@
 'use client';
 
 // Earnings Terminal (owner): the server's daily earnings strangle scan as cards, one per stock: the trade (put and
-// call legs, expiry, cost), the expected value and profit, and a price chart with both strikes marked.
+// call legs, expiry, cost), the IV ratio, the value the day before the announcement, the expected profit, and a price
+// chart with both strikes marked. (fair_value and edge_pct carry the put and call IV ratios.)
 // Data: /api/admin/earnings (src/lib/earnings.ts); the charts read the same daily bars as the GEX Terminal
 // (/api/admin/straddles/bars). Nothing here places a trade.
 import { useMemo, useState } from 'react';
@@ -98,7 +99,8 @@ function Card({ row: r, bars, iv }: { row: EarningsRow; bars: Bar[]; iv: Interva
         <dt>Put</dt><dd>{usd(r.put_strike)} <span className="m-muted">· ask {usd(r.put_ask)} · bid {usd(r.put_bid)} · IV {vol(r.put_iv)} · OI {r.put_oi}</span></dd>
         <dt>Call</dt><dd>{usd(r.call_strike)} <span className="m-muted">· ask {usd(r.call_ask)} · bid {usd(r.call_bid)} · IV {vol(r.call_iv)} · OI {r.call_oi}</span></dd>
         <dt>Cost</dt><dd>{usd(r.cost)} <span className="m-muted">· {usd(r.cost * 100, 0)}/contract pair</span></dd>
-        <dt>Value at earnings</dt><dd>{usd(r.value_at_earnings)} <span className="m-muted">· vol ratio {r.vol_ratio.toFixed(2)}× ({r.n_events} earnings) · HV {vol(r.hv_now)}</span></dd>
+        <dt>IV ratio</dt><dd>{r.vol_ratio.toFixed(2)}× <span className="m-muted" title="Implied volatility the day before each past announcement over 45 days before, for the same rule's contracts">· put {r.fair_value?.toFixed(2)}× · call {r.edge_pct?.toFixed(2)}× · {r.n_events} earnings</span></dd>
+        <dt>Value day before</dt><dd>{usd(r.value_at_earnings)} <span className="m-muted">· {pct(r.gain_pct)} vs cost · HV {vol(r.hv_now)}</span></dd>
         <dt>Expected profit</dt><dd><strong>{usd(r.ev_profit)}</strong> <span className="m-muted">· {usd(r.ev_profit == null ? null : r.ev_profit * 100, 0)}/contract pair</span></dd>
       </dl>
       <Chart bars={bars} iv={iv} strike={r.spot} limit={0} label={r.ticker}
