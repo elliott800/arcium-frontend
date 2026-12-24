@@ -87,13 +87,14 @@ export default function EarningsTerminal() {
 function Card({ row: r, bars, iv }: { row: EarningsRow; bars: Bar[]; iv: Interval }) {
   const good = (r.ev_pct ?? -1) > 0;
   return (
-    <article className={`m-card ${css.card}`} aria-label={`${r.ticker} earnings ${r.put_strike != null ? 'strangle' : 'call'}`}>
+    <article className={`m-card ${css.card}${r.events_pos ? ` ${css.flag}` : ''}`} aria-label={`${r.ticker} earnings ${r.put_strike != null ? 'strangle' : 'call'}`}>
       <header className={css.head}>
         <strong className={css.tic}>{r.ticker}</strong>
         <span className="m-muted">{usd(r.spot)}</span>
         <span className={`m-badge ${good ? 'good' : 'bad'}`} title="Expected profit on the cost">EV {pct(r.ev_pct)}</span>
       </header>
       <dl className={css.kv}>
+        {r.events_pos && <><dt>Material events</dt><dd><span className="m-badge good">{r.events_pos}</span></dd></>}
         <dt>Earnings</dt><dd>{day(r.earnings_date)} <span className="m-muted">({r.days_to_earnings}d)</span></dd>
         <dt>Value</dt><dd>{usd(r.fair_price)} <span className="m-muted">· price {r.fair_price ? pct((r.spot / r.fair_price - 1) * 100) : '—'} vs value · EPS est {usd(r.eps_estimate)} · P/E {r.pe_median?.toFixed(1) ?? '—'}</span></dd>
         <dt>Beat estimates</dt><dd>{r.beat_pct == null ? '—' : `${r.beat_pct.toFixed(0)}%`} <span className="m-muted">of the last {r.n_reported ?? '—'} earnings</span></dd>
