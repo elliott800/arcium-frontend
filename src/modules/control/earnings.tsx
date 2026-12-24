@@ -42,7 +42,7 @@ export default function EarningsTerminal() {
   const bars = useJson<Record<string, Bar[]>>(tickers ? `/api/admin/straddles/bars?tickers=${encodeURIComponent(tickers)}&from=${from}` : null);
 
   return (
-    <Page title="Earnings Terminal" intro="Strangles ahead of earnings, from the server's daily scan. Owner only.">
+    <Page title="Earnings Terminal" intro="Option trades ahead of earnings, from the server's daily scan. Owner only.">
       {scan.error && <p className="m-error">{scan.error}</p>}
       <div className={`m-card ${css.controls}`} role="group" aria-label="Scan and chart controls">
         <label className={css.ctl}>Scan
@@ -73,7 +73,7 @@ export default function EarningsTerminal() {
 
       <p className="m-muted">
         {current ? <>Scan of {etTime(current.run_at)} ({ago(current.run_at)}): {rows.length} stocks. </> : scan.data ? 'No scans loaded yet. ' : 'Loading… '}
-        Chart lines: C the call strike, P the put strike. Prices per share; one contract pair is 100 shares.
+        Chart lines: C the call strike, P the put strike. Prices per share; one contract is 100 shares.
         {bars.error && <span className="m-error"> Bars: {bars.error}</span>}
       </p>
 
@@ -87,7 +87,7 @@ export default function EarningsTerminal() {
 function Card({ row: r, bars, iv }: { row: EarningsRow; bars: Bar[]; iv: Interval }) {
   const good = (r.ev_pct ?? -1) > 0;
   return (
-    <article className={`m-card ${css.card}`} aria-label={`${r.ticker} earnings strangle`}>
+    <article className={`m-card ${css.card}`} aria-label={`${r.ticker} earnings ${r.put_strike != null ? 'strangle' : 'call'}`}>
       <header className={css.head}>
         <strong className={css.tic}>{r.ticker}</strong>
         <span className="m-muted">{usd(r.spot)}</span>
@@ -98,15 +98,15 @@ function Card({ row: r, bars, iv }: { row: EarningsRow; bars: Bar[]; iv: Interva
         <dt>Value</dt><dd>{usd(r.fair_price)} <span className="m-muted">· price {r.fair_price ? pct((r.spot / r.fair_price - 1) * 100) : '—'} vs value · EPS est {usd(r.eps_estimate)} · P/E {r.pe_median?.toFixed(1) ?? '—'}</span></dd>
         <dt>Beat estimates</dt><dd>{r.beat_pct == null ? '—' : `${r.beat_pct.toFixed(0)}%`} <span className="m-muted">of the last {r.n_reported ?? '—'} earnings</span></dd>
         <dt>Expiry</dt><dd>{day(r.expiry)} <span className="m-muted">({r.dte}d)</span></dd>
-        <dt>Put</dt><dd>{usd(r.put_strike)} <span className="m-muted">· ask {usd(r.put_ask)} · bid {usd(r.put_bid)} · IV {vol(r.put_iv)} · OI {r.put_oi}</span></dd>
+        {r.put_strike != null && <><dt>Put</dt><dd>{usd(r.put_strike)} <span className="m-muted">· ask {usd(r.put_ask)} · bid {usd(r.put_bid)} · IV {vol(r.put_iv)} · OI {r.put_oi}</span></dd></>}
         <dt>Call</dt><dd>{usd(r.call_strike)} <span className="m-muted">· ask {usd(r.call_ask)} · bid {usd(r.call_bid)} · IV {vol(r.call_iv)} · OI {r.call_oi}</span></dd>
-        <dt>Cost</dt><dd>{usd(r.cost)} <span className="m-muted">· {usd(r.cost * 100, 0)}/contract pair</span></dd>
-        <dt>IV ratio</dt><dd>{r.vol_ratio.toFixed(2)}× <span className="m-muted">· put {r.fair_value?.toFixed(2)}× · call {r.edge_pct?.toFixed(2)}× · {r.n_events} earnings</span></dd>
+        <dt>Cost</dt><dd>{usd(r.cost)} <span className="m-muted">· {usd(r.cost * 100, 0)}/{r.put_strike != null ? 'contract pair' : 'contract'}</span></dd>
+        <dt>IV ratio</dt><dd>{r.vol_ratio.toFixed(2)}× <span className="m-muted">{r.fair_value != null && <>· put {r.fair_value.toFixed(2)}× · call {r.edge_pct.toFixed(2)}× </>}· {r.n_events} earnings</span></dd>
         <dt>Value day before</dt><dd>{usd(r.value_at_earnings)} <span className="m-muted">· {pct(r.gain_pct)} vs cost · HV {vol(r.hv_now)}</span></dd>
-        <dt>Expected profit</dt><dd><strong>{usd(r.ev_profit)}</strong> <span className="m-muted">· {usd(r.ev_profit == null ? null : r.ev_profit * 100, 0)}/contract pair</span></dd>
+        <dt>Expected profit</dt><dd><strong>{usd(r.ev_profit)}</strong> <span className="m-muted">· {usd(r.ev_profit == null ? null : r.ev_profit * 100, 0)}/{r.put_strike != null ? 'contract pair' : 'contract'}</span></dd>
       </dl>
       <Chart bars={bars} iv={iv} strike={r.spot} limit={0} label={r.ticker}
-        refs={[[r.call_strike, 'C'], [r.put_strike, 'P']]} />
+        refs={r.put_strike != null ? [[r.call_strike, 'C'], [r.put_strike, 'P']] : [[r.call_strike, 'C']]} />
     </article>
   );
 }

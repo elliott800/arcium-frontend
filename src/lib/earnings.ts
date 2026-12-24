@@ -28,10 +28,10 @@ function ensure(): Promise<void> {
 export interface EarningsRun { run_at: string; n: number }
 export interface EarningsRow {
   run_at: string; ticker: string; spot: number; earnings_date: string; days_to_earnings: number; expiry: string;
-  dte: number; sigma10: number; put_strike: number; call_strike: number; put_ask: number; call_ask: number;
-  put_bid: number | null; call_bid: number | null; cost: number; put_iv: number; call_iv: number; put_oi: number;
+  dte: number; sigma10: number; put_strike: number | null; call_strike: number; put_ask: number | null; call_ask: number;
+  put_bid: number | null; call_bid: number | null; cost: number; put_iv: number | null; call_iv: number; put_oi: number | null;
   call_oi: number; hv_now: number; vol_ratio: number; n_events: number; value_at_earnings: number; gain_pct: number;
-  fair_value: number; edge_pct: number; rank: number; ev_profit: number | null; ev_pct: number | null;
+  fair_value: number | null; edge_pct: number; rank: number; ev_profit: number | null; ev_pct: number | null;
   eps_estimate: number | null; pe_median: number | null; fair_price: number | null; beat_pct: number | null; n_reported: number | null;
 }
 
