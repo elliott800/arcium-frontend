@@ -78,7 +78,7 @@ export const MODULES: ModuleDef[] = [
   { id: 'control.services', group: 'Control panel', title: 'Hub services', access: 'admin', status: 'live',
     summary: "The Data Hub's background services: state, start, stop, restart.",
     load: () => import('./control/services') },
-  { id: 'control.straddles', group: 'Control panel', title: 'Straddle scanner', access: 'admin', status: 'live',
+  { id: 'control.straddles', group: 'Control panel', title: 'GEX Terminal', access: 'admin', status: 'live',
     summary: 'The straddle picks at 9:45 and 15:00 New York, with the numbers to place each and a chart.',
     load: () => import('./control/straddles') },
   { id: 'control.credentials', group: 'Control panel', title: 'Credentials', access: 'admin', status: 'live',

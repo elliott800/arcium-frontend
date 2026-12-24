@@ -14,7 +14,7 @@ export default function StraddleWindow() {
   if (me?.role !== 'admin') {
     return (
       <div className="hq-kit" style={{ padding: 16 }}>
-        <h1 style={{ margin: '0 0 6px', fontSize: 18 }}>Straddle scanner</h1>
+        <h1 style={{ margin: '0 0 6px', fontSize: 18 }}>GEX Terminal</h1>
         <p className="m-muted" style={{ margin: 0 }}>This window opens for the owner&apos;s account only.</p>
       </div>
     );

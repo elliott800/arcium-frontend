@@ -116,7 +116,7 @@ export default function StraddleScanner() {
 
   const current = scan.data?.run;
   return (
-    <Page title="Straddle scanner" intro="The scanner's picks at 9:45 and 15:00 New York time. Owner only.">
+    <Page title="GEX Terminal" intro="The scanner's picks at 9:45 and 15:00 New York time. Owner only.">
       {scan.error && <p className="m-error">{scan.error}</p>}
 
       <AccountBar account={trade.data?.account ?? null} sizing={trade.data?.sizing ?? null} onSaved={trade.reload}

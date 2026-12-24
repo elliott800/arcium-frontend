@@ -1,5 +1,5 @@
 // Straddle scans (owner only): the rows the server's scan loader writes twice a trading day, read for the
-// Control panel's "Straddle scanner" dashboard. The site only reads them; it never runs a scan.
+// Control panel's "GEX Terminal" dashboard (the straddle scanner). The site only reads them; it never runs a scan.
 import { getDb } from '@/lib/db';
 
 let ready: Promise<void> | null = null;
