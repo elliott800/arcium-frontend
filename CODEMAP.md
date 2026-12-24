@@ -46,6 +46,7 @@ Signed-out requests to `/api/*` are stopped in `src/proxy.ts` (the list of publi
 | | Hub services | `control/services.tsx` → `legacy/control/HubServicesPanel.tsx` | `/api/admin/services` |
 | | Credentials | `control/credentials.tsx` | `/api/admin/credentials` |
 | | GEX Terminal, the straddle scanner (`control.straddles`, and the /hq window `StraddleWindow`) | `control/straddles.tsx`, `src/lib/straddles.ts` | `/api/admin/straddles`, `/api/admin/straddles/bars` (tables the server's scan loader fills) |
+| | Earnings Terminal (`control.earnings`, and the /hq window `EarningsWindow`) | `control/earnings.tsx`, `src/lib/earnings.ts` | `/api/admin/earnings` (the table the server's earnings scan loader fills) |
 | Account | Your account (`account.profile`) | `src/modules/account/profile.tsx` | `/api/sso/me`, `/api/sso/profile`, `/api/passkey*` |
 | Planned | every `planned.*` entry | `src/modules/planned.tsx` | `content/planned/*.md` |
 
