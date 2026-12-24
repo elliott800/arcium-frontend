@@ -79,6 +79,9 @@
 .book.book.book { border: 1px solid var(--line-strong); }
 .tabs { justify-self: start; }
 .bookNote { margin: 0; font-size: 13px; font-variant-numeric: tabular-nums; }
+/* the Orders tab's Clear all, right-aligned beside the clear notice */
+.bookBar { display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
+.bookBar > :first-child:not(button) { margin: 0 auto 0 0; }
 
 /* live bid · mid · ask, Exit and Modify */
 .bma { display: inline-flex; gap: 6px; white-space: nowrap; font-variant-numeric: tabular-nums; align-items: center; }

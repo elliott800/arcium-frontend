@@ -96,6 +96,8 @@ function ensureTrade(): Promise<void> {
       order_id bigint, position_id text, ticker text, expiry date, strike double precision, qty double precision,
       price double precision, cost_price double precision, status text NOT NULL DEFAULT 'requested', note text,
       done_at timestamptz)`);
+    // Clear hides an order from the panel (the row stays, so the trade history is kept)
+    await db.exec(`ALTER TABLE straddle_orders ADD COLUMN IF NOT EXISTS cleared_at timestamptz`);
     // live Webull bid / ask / mid for open orders and held straddles, rewritten on each bridge pass
     await db.exec(`CREATE TABLE IF NOT EXISTS straddle_live (
       ticker text NOT NULL, expiry date NOT NULL, strike double precision NOT NULL, call_bid double precision,
@@ -135,7 +137,7 @@ export interface LiveQuote {
 }
 /** A Modify or Exit sent from the panel, and what the broker said. */
 export interface TradeAction {
-  id: number; created_at: string; kind: 'modify' | 'exit'; order_id: number | null; position_id: string | null;
+  id: number; created_at: string; kind: 'modify' | 'exit' | 'cancel'; order_id: number | null; position_id: string | null;
   ticker: string | null; price: number | null; status: string; note: string | null; done_at: string | null;
 }
 export interface TradeView {
@@ -151,7 +153,8 @@ export async function tradeView(): Promise<TradeView> {
     db.prepare(`SELECT cash, market_value, equity, unrealized_pl, account_class, error, updated_at FROM straddle_account WHERE id = 1`).get(),
     db.prepare(`SELECT mode, value FROM straddle_sizing WHERE id = 1`).get(),
     db.prepare(`SELECT id, created_at, ticker, to_char(expiry, 'YYYY-MM-DD') AS expiry, strike, shown_price, exit_limit, size_mode,
-      size_value, status, qty, entry_price, entry_fill, exit_fill, note, updated_at FROM straddle_orders ORDER BY id DESC LIMIT 50`).all(),
+      size_value, status, qty, entry_price, entry_fill, exit_fill, note, updated_at FROM straddle_orders WHERE cleared_at IS NULL
+      ORDER BY id DESC LIMIT 50`).all(),
     db.prepare(`SELECT ticker, to_char(expiry, 'YYYY-MM-DD') AS expiry, strike, quoted_at, spot, sum_ask, sum_bid, ev_pct,
       ev_pct_day, ev_usd_day, min_oi, min_vol, error FROM straddle_quotes WHERE quoted_at > now() - interval '7 days'`).all(),
     db.prepare(`SELECT requested_at, done_at, n, error FROM straddle_recalc WHERE id = 1`).get(),
@@ -243,4 +246,57 @@ export async function withdrawOrder(id: number): Promise<boolean> {
   const r = await getDb().prepare(`UPDATE straddle_orders SET status = 'withdrawn', note = 'withdrawn before it was sent',
     updated_at = now() WHERE id = ? AND status = 'requested'`).run(id);
   return (r.changes ?? 0) > 0;
+}
+
+// ── Clear: take orders off the panel, one or all ──
+// A finished order (closed, cancelled, failed, withdrawn) is hidden at once; a request not yet sent is withdrawn and
+// hidden; an order open at Webull (entry or exit working) gets a cancel through the bridge, which hides it once
+// Webull confirms. Rows are never deleted: cleared_at hides them, so the trade history stays in the database.
+const FINISHED = ['closed', 'entry_cancelled', 'exit_cancelled', 'failed', 'withdrawn'];
+
+type ClearResult = { cleared: number; cancelling: number; skipped: number };
+
+async function clearRow(db: ReturnType<typeof getDb>, o: { id: number; ticker: string; expiry: string; strike: number; status: string },
+  by: string): Promise<'cleared' | 'cancelling' | 'skipped'> {
+  if (FINISHED.includes(o.status)) {
+    const r = await db.prepare(`UPDATE straddle_orders SET cleared_at = now() WHERE id = ? AND cleared_at IS NULL`).run(o.id);
+    return (r.changes ?? 0) > 0 ? 'cleared' : 'skipped';
+  }
+  if (o.status === 'requested') {
+    const r = await db.prepare(`UPDATE straddle_orders SET status = 'withdrawn', note = 'withdrawn and cleared before it was sent',
+      cleared_at = now(), updated_at = now() WHERE id = ? AND status = 'requested'`).run(o.id);
+    return (r.changes ?? 0) > 0 ? 'cleared' : 'skipped';      // the bridge took it meanwhile: clear it again once it is open
+  }
+  if (o.status === 'entry_open' || o.status === 'exit_open') {
+    const busy = await db.prepare(`SELECT 1 FROM straddle_actions WHERE order_id = ? AND status IN ('requested', 'sent')
+      AND created_at > now() - interval '10 minutes'`).get(o.id);
+    if (busy) return 'skipped';
+    await db.prepare(`INSERT INTO straddle_actions (created_by, kind, order_id, ticker, expiry, strike)
+      VALUES (?, 'cancel', ?, ?, ?::date, ?)`).run(by, o.id, o.ticker, o.expiry, o.strike);
+    return 'cancelling';
+  }
+  return 'skipped';
+}
+
+/** Clear one order (see above). */
+export async function clearOrder(id: number, by: string): Promise<ClearResult | { error: string }> {
+  await ensureTrade();
+  const db = getDb();
+  const o = await db.prepare(`SELECT id, ticker, to_char(expiry, 'YYYY-MM-DD') AS expiry, strike, status FROM straddle_orders
+    WHERE id = ? AND cleared_at IS NULL`).get(id) as { id: number; ticker: string; expiry: string; strike: number; status: string } | undefined;
+  if (!o) return { error: 'That order is not on the panel.' };
+  const r = await clearRow(db, o, by);
+  if (r === 'skipped') return { error: o.status === 'requested' ? 'It was just sent to Webull; clear it again to cancel it there.' : 'A change to that order is already on its way.' };
+  return { cleared: r === 'cleared' ? 1 : 0, cancelling: r === 'cancelling' ? 1 : 0, skipped: 0 };
+}
+
+/** Clear every order on the panel: finished ones and requests at once, open ones cancelled at Webull first. */
+export async function clearAllOrders(by: string): Promise<ClearResult> {
+  await ensureTrade();
+  const db = getDb();
+  const rows = await db.prepare(`SELECT id, ticker, to_char(expiry, 'YYYY-MM-DD') AS expiry, strike, status FROM straddle_orders
+    WHERE cleared_at IS NULL`).all() as { id: number; ticker: string; expiry: string; strike: number; status: string }[];
+  const out: ClearResult = { cleared: 0, cancelling: 0, skipped: 0 };
+  for (const o of rows) out[await clearRow(db, o, by)] += 1;
+  return out;
 }

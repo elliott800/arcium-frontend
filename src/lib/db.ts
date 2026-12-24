@@ -554,6 +554,15 @@ async function runInitSchemaDDL(p: Pool): Promise<void> {
       api_key        text
     );
 
+    -- which accounts may use which controller machine (the owner uses every one): granted in Control > Machines
+    CREATE TABLE IF NOT EXISTS machine_access (
+      machine_name   text NOT NULL,
+      username       text NOT NULL,
+      granted_by     text,
+      granted_at     text NOT NULL DEFAULT (${NOW_ISO}),
+      PRIMARY KEY (machine_name, username)
+    );
+
     CREATE TABLE IF NOT EXISTS silo_registry (
       username           text NOT NULL,
       silo_key            text NOT NULL,
@@ -897,6 +906,7 @@ async function runInitSchemaDDL(p: Pool): Promise<void> {
     ['apply_watchlist',     'controller/scripts/apply_watchlist.py',      'Apply a watchlist of instruments as the engine portfolio'],
     ['silo_stack',          'controller/scripts/silo_stack.py',           "Add a silo's time-interval stack, or remove one (keepers migrate to the silo, the rest is purged)"],
     ['silo_settings',       'controller/scripts/silo_settings.py',        "Merge settings into a silo's scope, inherited by all its stacks"],
+    ['hangar_create',       'controller/scripts/hangar_create.py',        'Create an engine for a silo (backend v2: deploy the frozen engine; v1: add the silo to the launcher)'],
     ['build_silo',           'manager/utlities/build_silo.py',           'Build silos from seed folders'],
     ['sync_silo',            'manager/utlities/sync_silo.py',            'Sync seed/silo files and analyze results'],
     ['reset_catalogs',       'manager/utlities/reset_catalogs.py',       'Reset or inspect silo catalogs'],
@@ -1899,4 +1909,35 @@ export async function upsertRows(table: string, rows: Record<string, unknown>[],
     client.release();
   }
   return { inserted: rows.length };
+}
+
+// ── controller access: which accounts may use which controller machine ─────
+// The owner (admin) uses every machine; any other account only the machines granted to it in Control > Machines.
+// The Silo and Engine Hangar panels list these as their Arcium controller choices; the machines status API and
+// machine commands are scoped by them.
+
+/** The machine names an account may use, or null for every machine (the owner). */
+export async function machineNamesFor(user: { username: string; role: string }): Promise<string[] | null> {
+  if (user.role === 'admin') return null;
+  const rows = await getDb().prepare(`SELECT machine_name FROM machine_access WHERE username = ? ORDER BY machine_name`)
+    .all(user.username) as { machine_name: string }[];
+  return rows.map(r => r.machine_name);
+}
+
+export async function mayUseMachine(user: { username: string; role: string }, machineName: string): Promise<boolean> {
+  const names = await machineNamesFor(user);
+  return names === null || names.includes(machineName);
+}
+
+export async function listMachineAccess() {
+  return getDb().prepare(`SELECT machine_name, username, granted_by, granted_at FROM machine_access ORDER BY machine_name, username`)
+    .all() as Promise<{ machine_name: string; username: string; granted_by: string | null; granted_at: string }[]>;
+}
+
+export async function setMachineAccess(machineName: string, username: string, on: boolean, grantedBy: string) {
+  if (on) {
+    return getDb().prepare(`INSERT INTO machine_access (machine_name, username, granted_by) VALUES (?, ?, ?)
+      ON CONFLICT (machine_name, username) DO NOTHING`).run(machineName, username, grantedBy);
+  }
+  return getDb().prepare(`DELETE FROM machine_access WHERE machine_name = ? AND username = ?`).run(machineName, username);
 }

@@ -2,7 +2,7 @@
 
 import { type NextRequest, NextResponse } from 'next/server';
 import { publicOrigin } from '@/lib/public-origin';
-import { createSeedUpload, getSeedBundle, getSilos, queuePendingScript, waitForSeedUpload } from '@/lib/db';
+import { createSeedUpload, getSeedBundle, getSilos, mayUseMachine, queuePendingScript, waitForSeedUpload } from '@/lib/db';
 import type { SiloRegistryRow, CreateSiloResponse } from '@/lib/api-types';
 import { requireUser, scopedUsername } from '@/lib/auth';
 
@@ -22,6 +22,10 @@ export async function POST(req: NextRequest) {
 
   if (!siloName) {
     return NextResponse.json({ error: 'siloName required' }, { status: 400 });
+  }
+  const machine = String(machine_name ?? 'arcium_machine');
+  if (!await mayUseMachine(user, machine)) {   // only on a controller granted to the account (Control > Machines > Access)
+    return NextResponse.json({ error: `No access to the controller ${machine}.` }, { status: 403 });
   }
 
   // Non-admins always create silos in their own workspace.
@@ -59,7 +63,7 @@ export async function POST(req: NextRequest) {
   }
 
   const result = await queuePendingScript({
-    machine_name: machine_name ?? 'arcium_machine',
+    machine_name: machine,
     username,
     script_path: 'manager/primary/create_silo.py',
     flags,
@@ -82,6 +86,9 @@ export async function DELETE(req: NextRequest) {
   const [person_name, silo_name] = siloKey.split('/');
   if (user.role !== 'admin' && person_name !== user.username) {
     return NextResponse.json({ error: 'You can only remove your own silos.' }, { status: 403 });
+  }
+  if (!await mayUseMachine(user, machineName)) {
+    return NextResponse.json({ error: `No access to the controller ${machineName}.` }, { status: 403 });
   }
   const result = await queuePendingScript({
     machine_name: machineName,

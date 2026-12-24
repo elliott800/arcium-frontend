@@ -6,9 +6,11 @@
 // POST { action: 'recalc' }                                   live quotes for the cards and open orders (the bridge)
 // POST { action: 'exit', position_id }                        sell a straddle position at the live bid, GTC
 // POST { action: 'modify', id, price }                        a new limit for an open entry or exit order
+// POST { action: 'clear', id }                                take one order off the panel (an open one is cancelled at Webull first)
+// POST { action: 'clear_all' }                                take every order off the panel the same way
 import { type NextRequest, NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/auth';
-import { requestExit, requestModify, requestOrder, requestRecalc, setSizing, tradeView, withdrawOrder } from '@/lib/straddles';
+import { clearAllOrders, clearOrder, requestExit, requestModify, requestOrder, requestRecalc, setSizing, tradeView, withdrawOrder } from '@/lib/straddles';
 
 export const dynamic = 'force-dynamic';
 
@@ -61,6 +63,15 @@ export async function POST(req: NextRequest) {
   if (b.action === 'withdraw') {
     const ok = await withdrawOrder(Number(b.id));
     return ok ? NextResponse.json({ ok: true }) : NextResponse.json({ error: 'Already sent to the broker.' }, { status: 409 });
+  }
+  if (b.action === 'clear') {
+    const id = Number(b.id);
+    if (!Number.isInteger(id)) return NextResponse.json({ error: 'id required' }, { status: 400 });
+    const r = await clearOrder(id, admin.username);
+    return 'error' in r ? NextResponse.json(r, { status: 409 }) : NextResponse.json({ ok: true, ...r });
+  }
+  if (b.action === 'clear_all') {
+    return NextResponse.json({ ok: true, ...(await clearAllOrders(admin.username)) });
   }
   return NextResponse.json({ error: 'unknown action' }, { status: 400 });
 }

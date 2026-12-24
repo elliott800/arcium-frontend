@@ -14,6 +14,21 @@ export interface LiveStatus {
   commit?: string; paused?: boolean; processes?: number | null; up_seconds?: number; heartbeat_pid?: number | null;
   training?: Record<string, number>; training_started?: Record<string, number | null>; silos?: string[];
   launcher_log?: string[]; train_logs?: Record<string, string[]>; engines?: Record<string, Record<string, EngineState>>;
+  progress?: Record<string, JobProgress>;
+  hangar?: Record<string, HangarEngine>;     // backend v2's engines (the worker starts and stops them)
+}
+export interface HangarEngine { silo: string | null; run: string | null; dock: string | null; running: string[] }
+/** A round-based training job's progress (the launcher reads its logs; times are epoch ms, durations seconds as of
+ *  the report). */
+export interface StackProgress {
+  running: boolean; cycle: number | null; cycles_done: number; avg_cycle_s: number | null; last_cycle_s: number | null;
+  cycle_elapsed_s: number | null; stage: string | null; stage_elapsed_s: number | null; next_models_s: number | null;
+  stored_this_round: number; log_quiet_s: number | null;
+}
+export interface JobProgress {
+  silo: string; job: string; running: boolean; pid: number | null; started: number | null; ends_at: number | null;
+  round_hours: number; rounds: number; round: number | null; round_started: number | null; round_ends_at: number | null;
+  stacks: Record<string, StackProgress | null>; stopping: boolean; note: string | null;
 }
 export interface Machine {
   machine_name: string; hostname: string | null; platform: string | null; last_heartbeat: string | null;

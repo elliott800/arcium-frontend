@@ -461,7 +461,7 @@ function ActionNote({ a }: { a: TradeAction | undefined }) {
   if (!a) return null;
   const busy = a.status === 'requested' || a.status === 'sent';
   return <span className={`m-badge ${busy ? 'warn' : a.status === 'done' ? 'good' : 'bad'} ${css.actNote}`}>
-    {busy ? `${a.kind === 'exit' ? 'exit' : 'change'} on its way…` : a.note ?? a.status}</span>;
+    {busy ? `${a.kind === 'exit' ? 'exit' : a.kind === 'cancel' ? 'cancel' : 'change'} on its way…` : a.note ?? a.status}</span>;
 }
 const latestBy = (actions: TradeAction[], f: (a: TradeAction) => boolean) => actions.find(f);   // actions come newest first
 
@@ -531,12 +531,36 @@ function Orders({ orders, quotes, live, actions, onChanged }: {
   orders: StraddleOrder[]; quotes: Map<string, StraddleQuote>; live: Map<string, LiveQuote>; actions: TradeAction[]; onChanged: () => void;
 }) {
   const [editing, setEditing] = useState<number | null>(null);
-  if (!orders.length) return <p className="m-muted">No orders yet.</p>;
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  if (!orders.length) return <><Notice msg={msg} /><p className="m-muted">No orders on the panel.</p></>;
   const withdraw = async (id: number) => { await postJson('/api/admin/straddles/trade', { action: 'withdraw', id }); onChanged(); };
+  // Clear: a finished order leaves the panel at once; an open one is cancelled at Webull first (the bridge, within seconds)
+  const said = (d: { cleared?: number; cancelling?: number; skipped?: number }) => [
+    d.cleared ? `${d.cleared} cleared` : '', d.cancelling ? `${d.cancelling} cancelling at Webull, cleared once confirmed` : '',
+    d.skipped ? `${d.skipped} skipped (a change already on its way)` : ''].filter(Boolean).join(' · ') || 'Nothing to clear.';
+  const clearOne = async (o: StraddleOrder) => {
+    if (OPEN_ORDER(o) && !window.confirm(`Cancel the ${o.status === 'exit_open' ? 'sell' : 'buy'} order for ${name(o.ticker)} ${o.strike} ${o.expiry} at Webull and clear it?`
+      + (o.status === 'exit_open' ? '\n\nThe contracts stay held; exit them from Positions.' : ''))) return;
+    const r = await postJson('/api/admin/straddles/trade', { action: 'clear', id: o.id });
+    setMsg(r.ok ? { ok: true, text: said(r.data) } : { ok: false, text: r.data?.error || 'Not cleared.' });
+    onChanged();
+  };
+  const open = orders.filter(OPEN_ORDER).length;
+  const clearAll = async () => {
+    if (!window.confirm(`Clear all ${orders.length} orders from the panel?` + (open ? `\n\n${open} still open at Webull will be cancelled there first.` : ''))) return;
+    const r = await postJson('/api/admin/straddles/trade', { action: 'clear_all' });
+    setMsg(r.ok ? { ok: true, text: said(r.data) } : { ok: false, text: r.data?.error || 'Not cleared.' });
+    onChanged();
+  };
   const lq = (o: StraddleOrder) => live.get(qkey(o.ticker, o.expiry, o.strike));
   const edited = orders.find(o => o.id === editing && OPEN_ORDER(o));
   return (
     <>
+      <div className={css.bookBar}>
+        <Notice msg={msg} />
+        <button type="button" className="m-btn danger" onClick={clearAll}
+          title="Take every order off the panel; open ones are cancelled at Webull first">Clear all</button>
+      </div>
       {edited && <ModifyOrder key={edited.id} order={edited} q={lq(edited)}
         action={latestBy(actions, a => a.kind === 'modify' && a.order_id === edited.id)}
         onClose={() => setEditing(null)} onChanged={onChanged} />}
@@ -564,6 +588,15 @@ function Orders({ orders, quotes, live, actions, onChanged }: {
         { key: 'exit_limit', label: 'Sell limit', numeric: true, render: o => usd(o.exit_limit) },
         { key: 'exit_fill', label: 'Sold', numeric: true, render: o => usd(o.exit_fill) },
         { key: 'note', label: 'Note', render: o => <span className="m-muted">{o.note ?? ''}</span> },
+        { key: 'clear', label: '', render: o => {
+          const pending = latestBy(actions, a => a.kind === 'cancel' && a.order_id === o.id);
+          const busy = pending?.status === 'requested' || pending?.status === 'sent';
+          return <span className={css.confirm}>
+            <button type="button" className="fx-x" aria-label={`Clear ${name(o.ticker)} ${o.strike} ${o.expiry}`} disabled={busy}
+              title={busy ? 'The cancel is on its way to Webull' : OPEN_ORDER(o) ? 'Cancel at Webull and clear' : 'Clear from the panel'}
+              onClick={() => clearOne(o)}>×</button>
+            <ActionNote a={pending} />
+          </span>; } },
       ]} />
     </>
   );

@@ -3,22 +3,28 @@
 // script_handler table (same as before); `script_path` bypasses that lookup.
 
 import { type NextRequest, NextResponse } from 'next/server';
-import { getScriptHandler, queuePendingScript } from '@/lib/db';
+import { getScriptHandler, mayUseMachine, queuePendingScript } from '@/lib/db';
 import type { DispatchResponse, DispatchErrorResponse } from '@/lib/api-types';
 import { requireUser, userFlags } from '@/lib/auth';
 
-const ADMIN_COMMANDS = new Set(['silo_stack', 'silo_settings']);
+const ADMIN_COMMANDS = new Set(['silo_stack', 'silo_settings', 'hangar_create']);
 
 export async function POST(req: NextRequest) {
   const user = await requireUser(req);
   if (user instanceof NextResponse) return user;
   const { machine_name, command, script_path, flags } = await req.json();
   const username = user.username;
+  const machine = (machine_name as string | undefined) ?? 'arcium_machine';
+  // a machine the account was not granted (Control > Machines > Access) gets no commands from it
+  if (!await mayUseMachine(user, machine)) {
+    return NextResponse.json<DispatchErrorResponse>({ error: `No access to the controller ${machine}.` }, { status: 403 });
+  }
 
   let resolvedPath: string | undefined;
-  // commands that change a silo on the machine (its stacks, purging their catalogs, or its settings): the owner only
+  // commands that change a silo on the machine (its stacks, purging their catalogs, or its settings) or create an
+  // engine: the owner only
   if (command && ADMIN_COMMANDS.has(String(command)) && user.role !== 'admin') {
-    return NextResponse.json<DispatchErrorResponse>({ error: 'Only the owner changes silos.' }, { status: 403 });
+    return NextResponse.json<DispatchErrorResponse>({ error: command === 'hangar_create' ? 'Only the owner creates engines.' : 'Only the owner changes silos.' }, { status: 403 });
   }
   if (command) {
     const handler = await getScriptHandler(command as string);
@@ -40,7 +46,7 @@ export async function POST(req: NextRequest) {
   }
 
   const result = await queuePendingScript({
-    machine_name: (machine_name as string | undefined) ?? 'arcium_machine',
+    machine_name: machine,
     username,
     script_path: resolvedPath,
     flags: userFlags(user, typeof flags === 'string' ? JSON.parse(flags) : (flags ?? {})),

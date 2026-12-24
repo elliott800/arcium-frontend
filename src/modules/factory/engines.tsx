@@ -6,9 +6,14 @@
 // Model tracker to drag from. A setup saves on the site at once (/api/engines/config) and, on the owner's live site,
 // is sent to the controller machine in the background (apply_watchlist, add_model_to_silo, remove_model_from_silo).
 // Live runs only on the OANDA practice account: the backend refuses anything else.
+// The Arcium controller drop-down picks the machine (one the account may use) whose engines are listed. New engine
+// (the owner) creates one for a silo on that machine: the hangar_create command (controller/scripts/hangar_create.py)
+// deploys a backend v2 engine from the frozen engine, or adds a v1 silo's engines to the launcher's list.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Notice, Page, ago, num, useJson } from '@/ui/kit';
-import { isStale, useControl, useMachines, type EngineState } from './machine';
+import { isStale, useControl, useMachines, type EngineState, type HangarEngine } from './machine';
+import type { SiloRegistryRow } from '@/lib/api-types';
+import ControllerPicker, { useController } from './controller-picker';
 import EnginePortfolio, { type EngineConfig, type EngineModel } from '@/legacy/factory/EnginePortfolio';
 import ModelFavoritesPanel from '@/legacy/factory/ModelFavoritesPanel';
 import WatchlistPanel from '@/legacy/factory/WatchlistPanel';
@@ -103,6 +108,51 @@ function NavChart({ points }: { points: Point[] }) {
   );
 }
 
+// ── New engine: one for a silo on the picked controller (the owner; the machine runs hangar_create) ──
+const ENGINE_NAME = /^[a-z][a-z0-9_]{1,40}$/;
+function NewEngine({ machine, silos, taken, onDone, onError }: {
+  machine: string; silos: string[]; taken: string[]; onDone: (text: string) => void; onError: (text: string) => void;
+}) {
+  const [name, setName] = useState('');
+  const [silo, setSilo] = useState('');
+  const [run, setRun] = useState<'off' | 'simulated'>('off');
+  const [busy, setBusy] = useState(false);
+  const bad = name && !ENGINE_NAME.test(name) ? 'Lowercase letters, digits and _, starting with a letter (2 to 41 characters).'
+    : taken.includes(name) ? `${machine} already has an engine ${name}.` : '';
+  async function create(e: React.FormEvent) {
+    e.preventDefault();
+    if (!name || !silo || bad) return;
+    setBusy(true);
+    try {
+      await api('/api/scripts/dispatch', { method: 'POST', body: JSON.stringify({ machine_name: machine, command: 'hangar_create', flags: { engine: name, silo, run } }) });
+      onDone(`Creating ${name} for ${silo} on ${machine}${run === 'simulated' ? ', then running it simulated' : ''}. The machine runs it within a minute; it shows here at the next report.`);
+    } catch (err) { onError((err as Error).message); } finally { setBusy(false); }
+  }
+  return (
+    <form className="eh-box eh-new" onSubmit={create} aria-label="New engine">
+      <h2 className="eh-title">New engine on {machine}</h2>
+      <div className="eh-bar">
+        <label className="sp-field">Name
+          <input className="m-input" value={name} onChange={e => setName(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '_'))}
+            placeholder="e.g. clf_daily_sim" aria-invalid={!!bad} autoFocus /></label>
+        <label className="sp-field">Silo
+          <select className="m-input" value={silo} onChange={e => setSilo(e.target.value)}>
+            <option value="">{silos.length ? 'Choose a silo' : 'No silos reported'}</option>
+            {silos.map(s => <option key={s} value={s}>{s}</option>)}
+          </select></label>
+        <label className="sp-field">Start as
+          <select className="m-input" value={run} onChange={e => setRun(e.target.value as 'off' | 'simulated')}>
+            <option value="off">Off (start it later)</option>
+            <option value="simulated">Simulated</option>
+          </select></label>
+        <button className="m-btn primary" type="submit" disabled={busy || !name || !silo || !!bad} style={{ alignSelf: 'end' }}>{busy ? 'Sending…' : 'Create'}</button>
+      </div>
+      {bad ? <p className="m-error" style={{ fontSize: 12.5, margin: 0 }}>{bad}</p>
+        : <p className="m-muted" style={{ fontSize: 12.5, margin: 0 }}>Backend v2 silos get a new engine from the frozen engine; a v1 silo&apos;s simulated and live engines are added to this list. Live is never started from here.</p>}
+    </form>
+  );
+}
+
 // ── the run controls for the open engine ──
 function RunControls({ machine, silo, kind, state, stale, control, send }: {
   machine: string; silo: string; kind: Kind; state?: EngineState; stale: boolean; control: boolean;
@@ -145,12 +195,25 @@ export default function EnginesModule() {
   const engines = useMemo(() => (machines ?? []).filter(m => m.live_status).flatMap(m => {
     const s = m.live_status!;
     const silos = [...new Set([...(s.silos ?? []), ...Object.keys(s.engines ?? {})])].sort();
-    return silos.map(silo => ({ machine: m.machine_name, stale: isStale(m), silo, states: s.engines?.[silo] ?? {} }));
+    const v1 = silos.map(silo => ({ machine: m.machine_name, stale: isStale(m), silo, states: s.engines?.[silo] ?? {},
+      id: silo, engine: null as string | null, v2: null as HangarEngine | null }));
+    const v2 = Object.entries(s.hangar ?? {}).sort(([a], [b]) => a.localeCompare(b)).map(([name, h]) => ({
+      machine: m.machine_name, stale: isStale(m), silo: h.silo ?? '', states: {} as Record<string, EngineState>, id: `engine:${name}`, engine: name, v2: h }));
+    return [...v1, ...v2];
   }), [machines]);
+  const { data: siloRows } = useJson<SiloRegistryRow[]>(control ? '/api/silos' : null, 60000);
+  const [creating, setCreating] = useState(false);
+
+  // the Arcium controllers the account may use (/api/machines/status lists only those), and the picked one's engines
+  const controllers = useMemo(() => (machines ?? []).map(m => m.machine_name), [machines]);
+  const [controller, setController] = useController(controllers);
+  const here = useMemo(() => engines.filter(e => e.machine === controller), [engines, controller]);
 
   const [kind, setKind] = useState<Kind>('sim');
   const [pick, setPick] = useState('');
-  const open = engines.find(e => `${e.machine}/${e.silo}` === pick) ?? engines[0] ?? null;
+  const open = here.find(e => `${e.machine}/${e.id}` === pick) ?? here[0] ?? null;
+  const machineSilos = useMemo(() => [...new Set((siloRows ?? []).filter(r => r.machine_name === controller).map(r => r.silo_name))].sort(),
+    [siloRows, controller]);
   const silo = open?.silo ?? '';
   const curve = kind === 'live' ? 'live' : 'simulated';
   const { data: nav } = useJson<{ equityCurve: Point[] }>(silo ? `/api/silos/${encodeURIComponent(silo)}/data?engineKind=${curve}&only=equity&points=600` : null, 30000);
@@ -229,13 +292,28 @@ export default function EnginesModule() {
     try { return raw ? normalizeModel(JSON.parse(raw)) : null; } catch { return null; }
   };
 
+  const newEngine = control && controller ? (
+    <button className="m-btn" aria-expanded={creating} onClick={() => setCreating(c => !c)}>{creating ? 'Close' : 'New engine'}</button>
+  ) : null;
+  const form = creating && controller ? (
+    <NewEngine machine={controller} silos={machineSilos} taken={here.map(e => e.engine ?? '').filter(Boolean)}
+      onDone={text => { setCreating(false); setNote({ ok: true, text }); reload(); }} onError={text => setNote({ ok: false, text })} />
+  ) : null;
   const forKind = saved.filter(s => (s.engine_kind === 'live' ? 'live' : 'sim') === kind);
   return (
     <Page title="Engine Hangar" intro={demo ? "The demo's engines run on a simulated machine: build a portfolio and its models here." : 'Live trades the OANDA practice account only.'}>
       <Notice msg={msg} />
       <Notice msg={note} />
       {error && <p className="m-error">{error}</p>}
-      {machines && !engines.length && <div className="m-card m-empty">No controller has reported its silos yet.</div>}
+      {machines && !controllers.length && <div className="m-card m-empty">No Arcium controller has been shared with this account yet.</div>}
+      {controllers.length > 0 && !open && (
+        <div className="eh-bar">
+          <ControllerPicker names={controllers} value={controller} onChange={setController} />
+          <span className="m-muted">{controller} has not reported its engines yet.</span>
+          {newEngine}
+        </div>
+      )}
+      {!open && form}
       {open && (
         <div className="eh">
           <div className="eh-bar">
@@ -244,14 +322,24 @@ export default function EnginesModule() {
                 <button key={k} type="button" aria-pressed={kind === k} className={kind === k ? 'on' : ''} onClick={() => setKind(k)}>{k === 'live' ? 'Live' : 'Simulated'}</button>
               ))}
             </div>
-            {engines.length > 1 ? (
-              <select className="m-input" aria-label="Silo" value={`${open.machine}/${open.silo}`} onChange={e => setPick(e.target.value)}>
-                {engines.map(e => <option key={`${e.machine}/${e.silo}`} value={`${e.machine}/${e.silo}`}>{e.silo}{(machines?.length ?? 0) > 1 ? ` · ${e.machine}` : ''}</option>)}
+            <ControllerPicker names={controllers} value={controller} onChange={setController} />
+            {here.length > 1 ? (
+              <select className="m-input" aria-label="Engine" value={`${open.machine}/${open.id}`} onChange={e => setPick(e.target.value)}>
+                {here.map(e => <option key={`${e.machine}/${e.id}`} value={`${e.machine}/${e.id}`}>{e.engine ? `${e.engine} · ${e.silo}` : e.silo}</option>)}
               </select>
-            ) : <b>{open.silo}</b>}
-            <RunControls key={`${open.silo}/${kind}`} machine={open.machine} silo={open.silo} kind={kind} state={open.states[kind]}
-              stale={open.stale} control={control} send={send} />
+            ) : <b>{open.engine ? `${open.engine} · ${open.silo}` : open.silo}</b>}
+            {newEngine}
+            {open.v2 ? (
+              <div className="m-row" style={{ marginLeft: 'auto' }}>
+                <span className={`m-badge ${open.v2.running.length ? 'good' : ''}`}>{open.v2.running.length ? `running · ${open.v2.running.join(', ')}` : 'not running'}</span>
+                <span className="m-muted" style={{ fontSize: 12.5 }}>backend v2 · the worker keeps it {open.v2.run ?? 'off'}{open.v2.dock ? ` · ${open.v2.dock}` : ''}</span>
+              </div>
+            ) : (
+              <RunControls key={`${open.silo}/${kind}`} machine={open.machine} silo={open.silo} kind={kind} state={open.states[kind]}
+                stale={open.stale} control={control} send={send} />
+            )}
           </div>
+          {form}
 
           <div className="eh-bar">
             <button className="m-btn" onClick={save} disabled={!cfg}>Save</button>

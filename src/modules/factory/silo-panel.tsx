@@ -7,12 +7,16 @@
 //   Settings  the silo's settings, Basic (the schema's standard keys) or Advanced (standard and advanced), set on
 //             the silo's scope so every stack inherits them (controller/scripts/silo_settings.py)
 //   Mixer     the Model tracker beside the models to mix: drag models from the catalog or the tracker into the mix
-// The catalog below is the silo's current collection: its own models and its stacks' (a purged stack is gone).
-// Changes go to the machine as commands (owner only); the next sync shows them here.
+// The catalog below is the silo's current collection: its own models and its stacks' (a purged stack is gone);
+// click a stack card to show only that stack's models. While a training job runs, a strip above the cards shows
+// its round, each stack's cycle and stage, and about when the next models land (live_status.progress).
+// Changes go to the machine as commands (owner only); the next sync shows them here. The Arcium controller drop-down
+// picks the machine (one the account may use) whose silos are listed.
 import { useEffect, useMemo, useState } from 'react';
 import { Notice, Page, ago, num, sendControl, useJson } from '@/ui/kit';
 import type { SiloRegistryRow } from '@/lib/api-types';
-import { isStale, useMachines } from './machine';
+import { isStale, useMachines, type JobProgress, type StackProgress } from './machine';
+import ControllerPicker, { useController } from './controller-picker';
 import ModelFavoritesPanel from '@/legacy/factory/ModelFavoritesPanel';
 import '@/legacy/factory/portfolio.css';
 
@@ -82,8 +86,65 @@ const readModel = (e: React.DragEvent): Row | null => {
   try { return raw ? asModel(JSON.parse(raw)) : null; } catch { return null; }
 };
 
+// ── a training job's progress (the launcher reads its logs every report) ──
+/** The clock, ticking every 15 s (Date.now() in render is impure). */
+function useNow(ms = 15000): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), ms); return () => clearInterval(t); }, [ms]);
+  return now;
+}
+const dur = (s: number | null | undefined) => {
+  if (s == null || !Number.isFinite(s)) return '—';
+  const v = Math.max(0, Math.round(s));
+  return v < 90 ? `${v} s` : v < 5400 ? `${Math.round(v / 60)} min` : `${Math.floor(v / 3600)} h ${Math.round((v % 3600) / 60)} min`;
+};
+const STAGE: Record<string, string> = { classifier_pipeline: 'training classifiers', clf_bag_pipeline: 'bagging classifiers' };
+
+function JobStrip({ p, age, now }: { p: JobProgress; age: number; now: number }) {
+  const left = (t: number | null) => (t == null ? null : (t - now) / 1000);
+  return (
+    <section className="sp-job" aria-label="Training progress">
+      <div className="sp-job-head">
+        <span className={`m-badge ${p.running ? (p.stopping ? 'warn' : 'good') : ''}`}>
+          {p.running ? (p.stopping ? 'stopping after this round' : 'training') : p.note ?? 'not running'}</span>
+        {p.round != null && <b>Round {p.round} of {p.rounds}</b>}
+        {p.running && p.round_ends_at != null && <span>round restarts in {dur(left(p.round_ends_at))}</span>}
+        {p.ends_at != null && <span className="m-muted">{p.running ? `job ends in ${dur(left(p.ends_at))}` : `ran until ${new Date(p.ends_at).toLocaleString()}`}</span>}
+      </div>
+      {p.round_started != null && p.round_ends_at != null && p.running && (
+        <div className="sp-job-bar" role="progressbar" aria-label="This round" aria-valuemin={0} aria-valuemax={100}
+          aria-valuenow={Math.round(100 * Math.min(1, Math.max(0, (now - p.round_started) / (p.round_ends_at - p.round_started))))}>
+          <i style={{ width: `${100 * Math.min(1, Math.max(0, (now - p.round_started) / (p.round_ends_at - p.round_started)))}%` }} />
+        </div>
+      )}
+      <div className="sp-job-stacks">
+        {Object.entries(p.stacks).map(([r, s]) => <StackLine key={r} rate={r} s={s} age={age} />)}
+      </div>
+    </section>
+  );
+}
+
+function StackLine({ rate, s, age }: { rate: string; s: StackProgress | null; age: number }) {
+  if (!s) return <div className="sp-job-stack"><b>{rate}</b><span className="m-muted">waiting for its first round</span></div>;
+  // durations were measured at the report; age (seconds since) moves them on
+  const next = s.next_models_s == null ? null : s.next_models_s - age;
+  return (
+    <div className="sp-job-stack">
+      <b>{rate}</b>
+      <span>{!s.running ? 'stopped' : s.cycle != null ? `cycle ${s.cycle}${s.stage ? ` · ${STAGE[s.stage] ?? s.stage}` : ''}` : 'starting'}</span>
+      <span className="m-muted">{s.cycles_done} done · ~{dur(s.avg_cycle_s)} each</span>
+      <span>{s.running && next != null ? (next > 0 ? `next models in ~${dur(next)}` : 'next models any moment') : '—'}</span>
+      <span className="m-muted">{s.stored_this_round} stored this round</span>
+      {s.log_quiet_s != null && <span className="m-badge warn" title="Its log has not moved in a while: a long stage, or stuck">quiet {dur(s.log_quiet_s)}</span>}
+    </div>
+  );
+}
+
 // ── the catalog: this silo's current collection ──
-function Catalog({ rows, stackOf, loading }: { rows: Row[]; stackOf: (src: string) => string; loading: boolean }) {
+function Catalog({ rows: all, stackOf, loading, only, showAll }: {
+  rows: Row[]; stackOf: (src: string) => string; loading: boolean; only: string | null; showAll: () => void;
+}) {
+  const rows = only ? all.filter(r => stackOf(r.catalog_source) === only) : all;
   const [q, setQ] = useState('');
   const [sort, setSort] = useState<{ k: string; desc: boolean }>({ k: 'oos_sr', desc: true });
   const cols: { k: string; label: string; num?: boolean; v: (r: Row) => string | number | null }[] = [
@@ -108,6 +169,7 @@ function Catalog({ rows, stackOf, loading }: { rows: Row[]; stackOf: (src: strin
     <section className="eh-box">
       <div className="eh-bar" style={{ marginBottom: 6 }}>
         <h2 className="eh-title" style={{ margin: 0 }}>Catalog</h2>
+        {only && <span className="m-badge">{only === 'silo' ? "the silo's own" : `${only} stack`} only <button type="button" className="fx-x" aria-label="Show every stack" onClick={showAll}>×</button></span>}
         <span className="m-muted" style={{ fontSize: 12.5 }}>{loading ? 'Loading…' : `${shown.length} of ${rows.length} models · drag a row into the Mixer or the Model tracker`}</span>
         <input className="m-input" style={{ marginLeft: 'auto', width: 200 }} placeholder="Find" aria-label="Find a model" value={q} onChange={e => setQ(e.target.value)} />
       </div>
@@ -123,7 +185,7 @@ function Catalog({ rows, stackOf, loading }: { rows: Row[]; stackOf: (src: strin
             </tr>
           ))}</tbody>
         </table>
-        {!loading && !rows.length && <p className="m-empty">No models in this silo&apos;s collection yet.</p>}
+        {!loading && !rows.length && <p className="m-empty">{only ? 'No models from this stack yet.' : 'No models in this silo\u2019s collection yet.'}</p>}
       </div>
     </section>
   );
@@ -284,11 +346,17 @@ export default function SiloPanel() {
     const seen = new Set<string>();
     return (silosRaw ?? []).filter(s => { const k = `${s.machine_name}/${s.silo_name}`; if (seen.has(k)) return false; seen.add(k); return true; });
   }, [silosRaw]);
+  // the Arcium controllers the account may use (/api/machines/status lists only those), and the picked one's silos
+  const controllers = useMemo(() => (machines ?? []).map(x => x.machine_name), [machines]);
+  const [controller, setController] = useController(controllers);
+  const here = useMemo(() => silos.filter(s => s.machine_name === controller), [silos, controller]);
   const [pick, setPick] = useState('');
-  const silo = silos.find(s => `${s.machine_name}/${s.silo_name}` === pick) ?? silos[0] ?? null;
+  const silo = here.find(s => `${s.machine_name}/${s.silo_name}` === pick) ?? here[0] ?? null;
   const [tab, setTab] = useState<'silo' | 'settings' | 'mixer'>('silo');
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [newRate, setNewRate] = useState('');
+  const [filter, setFilter] = useState<{ silo: string; stack: string } | null>(null);   // a clicked stack card
+  const now = useNow();
 
   const name = silo?.silo_name ?? '';
   const person = silo?.person_name || me?.username || '';
@@ -326,6 +394,14 @@ export default function SiloPanel() {
 
   const m = (machines ?? []).find(x => x.machine_name === silo?.machine_name);
   const training = Object.entries(m?.live_status?.training ?? {}).some(([k, v]) => norm(k) === norm(name) && !!v);
+  const job = Object.entries(m?.live_status?.progress ?? {}).find(([k]) => norm(k) === norm(name))?.[1] ?? null;
+  const reportAge = m?.live_status_at ? Math.max(0, (now - new Date(m.live_status_at).getTime()) / 1000) : 0;
+  const only = filter && filter.silo === `${silo?.machine_name}/${name}` ? filter.stack : null;
+  const pickStack = (k: string) => setFilter(only === k ? null : { silo: `${silo?.machine_name}/${name}`, stack: k });
+  const card = (k: string) => ({
+    role: 'button', tabIndex: 0, 'aria-pressed': only === k, title: only === k ? 'Show every stack' : 'Show only this stack\u2019s models',
+    onClick: () => pickStack(k), onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pickStack(k); } },
+  });
   const stale = !m || isStale(m);
 
   async function command(cmd: string, flags: Dict, done: string): Promise<boolean> {
@@ -361,7 +437,13 @@ export default function SiloPanel() {
     <Page title="Silo" intro="A silo's stacks, settings and mixer, over its catalog.">
       <Notice msg={msg} />
       {error && <p className="m-error">{error}</p>}
-      {silosRaw && !silos.length && <div className="m-card m-empty">No silos reported yet.</div>}
+      {machines && !controllers.length && <div className="m-card m-empty">No Arcium controller has been shared with this account yet.</div>}
+      {controllers.length > 0 && !silo && (
+        <div className="eh-bar">
+          <ControllerPicker names={controllers} value={controller} onChange={setController} />
+          {silosRaw && <span className="m-muted">No silos reported on {controller} yet.</span>}
+        </div>
+      )}
       {silo && (
         <div className="eh">
           <div className="eh-bar">
@@ -370,9 +452,10 @@ export default function SiloPanel() {
                 <button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? 'on' : ''} onClick={() => setTab(id)}>{t}</button>
               ))}
             </div>
-            {silos.length > 1 ? (
+            <ControllerPicker names={controllers} value={controller} onChange={setController} />
+            {here.length > 1 ? (
               <select className="m-input" aria-label="Silo" value={`${silo.machine_name}/${silo.silo_name}`} onChange={e => setPick(e.target.value)}>
-                {silos.map(s => <option key={`${s.machine_name}/${s.silo_name}`} value={`${s.machine_name}/${s.silo_name}`}>{s.silo_name}</option>)}
+                {here.map(s => <option key={`${s.machine_name}/${s.silo_name}`} value={`${s.machine_name}/${s.silo_name}`}>{s.silo_name}</option>)}
               </select>
             ) : <b>{name}</b>}
             <span className={`m-badge ${training ? 'good' : ''}`}>{training ? 'active · training' : 'inactive'}</span>
@@ -388,19 +471,23 @@ export default function SiloPanel() {
                   : <span className="m-muted" style={{ fontSize: 12.5 }}>Only the owner activates silos and changes stacks.</span>}
                 <span className="m-muted" style={{ fontSize: 12.5 }}>Activate trains the silo and all its stacks; deactivate stops them.</span>
               </div>
-              <div className="sp-stacks" aria-label="Time-interval stacks">
-                <div className="sp-stack sp-primary"><b>{ownRate}</b><span>the silo&apos;s own</span><small>{counts.silo ?? 0} models</small></div>
+              {job && <JobStrip p={job} age={reportAge} now={now} />}
+              <div className="sp-stacks" aria-label="Time-interval stacks: click one to show only its models">
+                <div className={`sp-stack sp-primary sp-pick${only === 'silo' ? ' on' : ''}`} {...card('silo')}>
+                  <b>{ownRate}</b><span>the silo&apos;s own</span><small>{counts.silo ?? 0} models</small></div>
                 {stacks.map(r => (
-                  <div key={r} className="sp-stack">
-                    {owner && <button className="fx-x sp-remove" aria-label={`Remove the ${r} stack`} title="Remove: migrate its keepers, purge the rest" onClick={() => removeStack(r)}>×</button>}
+                  <div key={r} className={`sp-stack sp-pick${only === r ? ' on' : ''}`} {...card(r)}>
+                    {owner && <button className="fx-x sp-remove" aria-label={`Remove the ${r} stack`} title="Remove: migrate its keepers, purge the rest"
+                      onClick={e => { e.stopPropagation(); removeStack(r); }} onKeyDown={e => e.stopPropagation()}>×</button>}
                     <b>{r}</b><span>time interval stack</span>
                     <small>{counts[r] ?? 0} models{built.includes(r) ? '' : ' · not built'}</small>
+                    {job?.stacks[r]?.running && <small className="sp-live">{job.stacks[r]!.cycle != null ? `cycle ${job.stacks[r]!.cycle}` : 'starting'}</small>}
                   </div>
                 ))}
                 {leftovers.map(r => (
-                  <div key={r} className="sp-stack sp-leftover">
+                  <div key={r} className={`sp-stack sp-leftover sp-pick${only === r ? ' on' : ''}`} {...card(r)}>
                     <b>{r}</b><span>removed, not purged</span><small>{counts[r] ?? 0} models in the catalog</small>
-                    {owner && <button className="m-btn" style={{ marginTop: 4 }} onClick={() => removeStack(r)}>Purge</button>}
+                    {owner && <button className="m-btn" style={{ marginTop: 4 }} onClick={e => { e.stopPropagation(); removeStack(r); }} onKeyDown={e => e.stopPropagation()}>Purge</button>}
                   </div>
                 ))}
                 {owner && (
@@ -421,7 +508,8 @@ export default function SiloPanel() {
           )}
           {tab === 'mixer' && <MixerTab key={name} silo={name} storeKey={`arcium.mix.${silo.machine_name}/${name}`} />}
 
-          <Catalog rows={rows} stackOf={stackOf} loading={!catalog || catalog.key !== catKey} />
+          <Catalog rows={only && leftovers.includes(only) ? fetched : rows} stackOf={stackOf} loading={!catalog || catalog.key !== catKey}
+            only={only} showAll={() => setFilter(null)} />
         </div>
       )}
     </Page>

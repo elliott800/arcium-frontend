@@ -1,7 +1,7 @@
 // API: what the controller machines last reported (Factory > Machine, Engine Hangar).
 
 import { type NextRequest, NextResponse } from 'next/server';
-import { getDb } from '@/lib/db';
+import { getDb, machineNamesFor } from '@/lib/db';
 import { requireUser } from '@/lib/auth';
 import { isDemo } from '@/lib/site-mode';
 import { DEMO_MACHINE, touchDemoMachine } from '@/lib/demo';
@@ -11,7 +11,8 @@ export const dynamic = 'force-dynamic';
 
 // GET -> { machines: [{ machine_name, hostname, platform, last_heartbeat, live_status, live_status_at }], can_control }
 // What the controller machines last reported, for the Factory's Machine and Engine Hangar dashboards. Signed-in
-// users read it; only the owner on the live site may send commands (can_control; /api/admin/machines/control).
+// users read the machines granted to them (the owner reads all); only the owner on the live site may send commands
+// (can_control; /api/admin/machines/control).
 // The demo's simulated machine has no launcher, so its status is built from the visitor's own silos and curves.
 export async function GET(req: NextRequest) {
   const user = await requireUser(req);
@@ -44,6 +45,9 @@ export async function GET(req: NextRequest) {
   }
   const machines = await db.prepare(`
     SELECT machine_name, hostname, platform, last_heartbeat, live_status, live_status_at
-    FROM machines WHERE machine_name <> ? OR ? ORDER BY machine_name`).all(DEMO_MACHINE, isSimUrl(process.env.DATABASE_URL));   // npm run sim: the mock machine is the owner's
-  return NextResponse.json({ can_control: user.role === 'admin', demo: false, machines });
+    FROM machines WHERE machine_name <> ? OR ? ORDER BY machine_name`).all(DEMO_MACHINE, isSimUrl(process.env.DATABASE_URL)) as { machine_name: string }[];   // npm run sim: the mock machine is the owner's
+  // the owner sees every machine; another account only the machines granted to it (Control > Machines > Access)
+  const allowed = await machineNamesFor(user);
+  const visible = allowed === null ? machines : machines.filter(m => allowed.includes(m.machine_name));
+  return NextResponse.json({ can_control: user.role === 'admin', demo: false, machines: visible });
 }
