@@ -98,6 +98,8 @@ const dur = (s: number | null | undefined) => {
   const v = Math.max(0, Math.round(s));
   return v < 90 ? `${v} s` : v < 5400 ? `${Math.round(v / 60)} min` : `${Math.floor(v / 3600)} h ${Math.round((v % 3600) / 60)} min`;
 };
+// a removed stack's models with an out-of-sample Sharpe at or above this migrate into the silo; the rest are purged
+const KEEP_SHARPE = 0.5;
 const STAGE: Record<string, string> = { classifier_pipeline: 'training classifiers', clf_bag_pipeline: 'bagging classifiers' };
 
 function JobStrip({ p, age, now }: { p: JobProgress; age: number; now: number }) {
@@ -420,11 +422,10 @@ export default function SiloPanel() {
     for (let i = 1; i <= 8; i++) setTimeout(reload, i * 1500);
   }
   function removeStack(rate: string) {
-    if (training) { window.alert(`Deactivate ${name} before removing a stack.`); return; }
     const n = counts[rate] ?? 0;
-    if (!window.confirm(`${leftovers.includes(rate) ? 'Purge what is left of' : 'Remove'} the ${rate} stack of ${name}?\n\nOf its ${n} model${n === 1 ? '' : 's'}, those with an out-of-sample Sharpe above 0 migrate into ${name}'s own catalog; the rest are purged, with any engine assignments to them. A backup is kept on the machine.`)) return;
-    void command('silo_stack', { action: leftovers.includes(rate) ? 'purge' : 'remove', silo: name, rate },
-      `${leftovers.includes(rate) ? 'Purging' : 'Removing'} the ${rate} stack: migrating its keepers and purging the rest.`);
+    if (!window.confirm(`${leftovers.includes(rate) ? 'Purge what is left of' : 'Remove'} the ${rate} stack of ${name}?\n\nIts run is stopped. Of its ${n} model${n === 1 ? '' : 's'}, those with an out-of-sample Sharpe of ${KEEP_SHARPE} or more migrate into ${name}'s own catalog; the rest are purged, with any engine assignments to them. A backup is kept on the machine.`)) return;
+    void command('silo_stack', { action: leftovers.includes(rate) ? 'purge' : 'remove', silo: name, rate, min_sharpe: KEEP_SHARPE },
+      `${leftovers.includes(rate) ? 'Purging' : 'Removing'} the ${rate} stack: stopping its run, migrating models with OOS Sharpe ≥ ${KEEP_SHARPE} and purging the rest.`);
   }
   function addStack() {
     if (!newRate) return;

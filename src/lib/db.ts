@@ -1160,6 +1160,31 @@ export async function ackPendingScript(id: number, data: {
   });
 }
 
+/** After a machine finishes a command: a stack it removed (silo_stack remove/purge, exit 0) leaves the site's catalog
+ *  too. The machine's sync only upserts, so the stack's rows would stay; its keepers come back under the silo's own
+ *  name at the next sync. Only for the machine that ran it. */
+export async function afterScriptDone(id: number, machineName: string): Promise<number> {
+  const job = await getDb().prepare(
+    `SELECT machine_name, script_path, flags, status, exit_code FROM pending_scripts WHERE id = ?`).get(id) as
+    { machine_name: string; script_path: string; flags: string | null; status: string; exit_code: number | null } | undefined;
+  if (!job || job.machine_name !== machineName || job.status !== 'completed' || Number(job.exit_code ?? 0) !== 0) return 0;
+  if (!String(job.script_path).replace(/\\/g, '/').endsWith('controller/scripts/silo_stack.py')) return 0;
+  let f: Record<string, unknown> = {};
+  try { f = typeof job.flags === 'string' ? JSON.parse(job.flags) : (job.flags ?? {}); } catch { return 0; }
+  if (f.action !== 'remove' && f.action !== 'purge') return 0;
+  const silo = String(f.silo ?? '').trim().toLowerCase().replace(/ /g, '_');
+  const rate = String(f.rate ?? '').trim().toUpperCase();
+  if (!/^[a-z][a-z0-9_]{1,40}$/.test(silo) || !/^(M(1|2|4|5|10|15|30)|H(1|2|3|4|6|8|12)|D|W)$/.test(rate)) return 0;
+  let n = 0;
+  for (const table of ['catalog_signal_stats', 'catalog_signals', 'catalog_models']) {
+    const r = await getDb().prepare(
+      `DELETE FROM ${table} WHERE machine_name = ? AND split_part(catalog_source, '/', 1) = 'stack'
+         AND split_part(catalog_source, '/', 3) = ? AND split_part(catalog_source, '/', 4) = ?`).run(machineName, silo, rate);
+    n += Number(r.changes ?? 0);
+  }
+  return n;
+}
+
 export async function getScriptPath(scriptId: string, username: string): Promise<string | null> {
   const row = await getDb().prepare(
     'SELECT script_path FROM script_catalog WHERE script_id = ? AND username = ? LIMIT 1'

@@ -2,7 +2,7 @@
 // body: { machine_name, api_key, status: 'running'|'completed'|'failed', output?, error?, exit_code?, pid? }
 
 import { type NextRequest, NextResponse } from 'next/server';
-import { verifyMachine, ackPendingScript } from '@/lib/db';
+import { verifyMachine, ackPendingScript, afterScriptDone } from '@/lib/db';
 
 export async function POST(
   req: NextRequest,
@@ -36,5 +36,6 @@ export async function POST(
   }
 
   await ackPendingScript(idNum, { status, output, error, exit_code, pid });
+  if (status === 'completed') await afterScriptDone(idNum, machine_name);   // a removed stack leaves the site's catalog
   return NextResponse.json({ ok: true });
 }

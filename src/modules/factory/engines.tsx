@@ -9,7 +9,7 @@
 // The Arcium controller drop-down picks the machine (one the account may use) whose engines are listed. New engine
 // (the owner) creates one for a silo on that machine: the hangar_create command (controller/scripts/hangar_create.py)
 // deploys a backend v2 engine from the frozen engine, or adds a v1 silo's engines to the launcher's list.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Notice, Page, ago, num, useJson } from '@/ui/kit';
 import { isStale, useControl, useMachines, type EngineState, type HangarEngine } from './machine';
 import type { SiloRegistryRow } from '@/lib/api-types';
@@ -154,8 +154,8 @@ function NewEngine({ machine, silos, taken, onDone, onError }: {
 }
 
 // ── the run controls for the open engine ──
-function RunControls({ machine, silo, kind, state, stale, control, send }: {
-  machine: string; silo: string; kind: Kind; state?: EngineState; stale: boolean; control: boolean;
+function RunControls({ machine, silo, kind, state, stale, control, send, extra }: {
+  machine: string; silo: string; kind: Kind; state?: EngineState; stale: boolean; control: boolean; extra?: ReactNode;
   send: (m: string, a: string, x?: Record<string, unknown>) => void;
 }) {
   const [cycles, setCycles] = useState('');
@@ -167,7 +167,7 @@ function RunControls({ machine, silo, kind, state, stale, control, send }: {
     send(machine, 'engine_start', { silo, kind, ...(cycles ? { max_cycles: Number(cycles) } : {}), ...(kind === 'sim' ? { sim_balance: Number(balance) } : {}) });
   };
   return (
-    <div className="m-row" style={{ marginLeft: 'auto' }}>
+    <>
       <span className={`m-badge ${running ? 'good' : state?.state === 'failed' ? 'bad' : ''}`}>{state?.state ?? 'not run'}</span>
       {state && <span className="m-muted m-num">cycle {state.cycle}{state.max_cycles ? ` / ${state.max_cycles}` : ''} · {ago(state.updated)}</span>}
       {control && (running ? (
@@ -184,8 +184,9 @@ function RunControls({ machine, silo, kind, state, stale, control, send }: {
           <button className="m-btn primary" disabled={stale} onClick={start}>Start</button>
         </>
       ))}
-      {state?.error && <span className="m-error" style={{ fontSize: 12 }}>{state.error}</span>}
-    </div>
+      {extra}
+      {state?.error && <span className="m-error" style={{ fontSize: 12, flexBasis: '100%' }}>{state.error}</span>}
+    </>
   );
 }
 
@@ -328,15 +329,15 @@ export default function EnginesModule() {
                 {here.map(e => <option key={`${e.machine}/${e.id}`} value={`${e.machine}/${e.id}`}>{e.engine ? `${e.engine} · ${e.silo}` : e.silo}</option>)}
               </select>
             ) : <b>{open.engine ? `${open.engine} · ${open.silo}` : open.silo}</b>}
-            {newEngine}
             {open.v2 ? (
-              <div className="m-row" style={{ marginLeft: 'auto' }}>
+              <div className="m-row">
                 <span className={`m-badge ${open.v2.running.length ? 'good' : ''}`}>{open.v2.running.length ? `running · ${open.v2.running.join(', ')}` : 'not running'}</span>
                 <span className="m-muted" style={{ fontSize: 12.5 }}>backend v2 · the worker keeps it {open.v2.run ?? 'off'}{open.v2.dock ? ` · ${open.v2.dock}` : ''}</span>
+                {newEngine}
               </div>
             ) : (
               <RunControls key={`${open.silo}/${kind}`} machine={open.machine} silo={open.silo} kind={kind} state={open.states[kind]}
-                stale={open.stale} control={control} send={send} />
+                stale={open.stale} control={control} send={send} extra={newEngine} />
             )}
           </div>
           {form}
