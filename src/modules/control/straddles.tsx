@@ -11,9 +11,9 @@ import { Page, Notice, Table, postJson, useJson, useNow, ago } from '@/ui/kit';
 import type { LiveQuote, PaperAccount, PaperPosition, RecalcState, ScanRow, ScanRun, Sizing, StraddleOrder, StraddleQuote, TradeAction, TradeView } from '@/lib/straddles';
 import css from './straddles.module.css';
 
-type Interval = 'D' | 'W' | 'M';
+export type Interval = 'D' | 'W' | 'M';
 type Unit = 'days' | 'weeks' | 'months';
-type Bar = [string, number, number, number, number];               // day, open, high, low, close
+export type Bar = [string, number, number, number, number];               // day, open, high, low, close
 type SortKey = 'ev_pct' | 'ev_pct_day' | 'ev_usd_day' | 'ticker';
 
 // ── dates ──
@@ -33,7 +33,7 @@ function bucket(day: string, iv: Interval): string {
   return iso(d);
 }
 /** Daily bars into week or month bars: first open, highest high, lowest low, last close. */
-function resample(bars: Bar[], iv: Interval): Bar[] {
+export function resample(bars: Bar[], iv: Interval): Bar[] {
   if (iv === 'D') return bars;
   const out: Bar[] = [];
   for (const [day, o, h, l, c] of bars) {
@@ -225,11 +225,16 @@ function Card({ row: r, quote: q, liveAt, depth, bars, iv, sizing, equity, onBuy
 // ── the chart: OHLC candles or a close line (toggle, top left), strike and strike ± limit, hover for a bar ──
 const W = 320, H = 164, PL = 4, PR = 52, PT = 28, PB = 20;     // PT leaves the top strip for the toggle
 type Kind = 'candles' | 'line';
-function Chart({ bars, iv, strike, limit, label }: { bars: Bar[]; iv: Interval; strike: number; limit: number; label: string }) {
+/** refs: the reference lines (value, label); the default is strike, strike + limit and strike - limit. */
+export function Chart({ bars, iv, strike, limit, label, refs: lines }: {
+  bars: Bar[]; iv: Interval; strike: number; limit: number; label: string; refs?: [number, string][];
+}) {
   const [hover, setHover] = useState<number | null>(null);
   const [kind, setKind] = useState<Kind>('candles');
   if (bars.length < 2) return <div className={css.empty}>No bars for this range.</div>;
-  const lo = Math.min(...bars.map(b => b[3]), strike - limit), hi = Math.max(...bars.map(b => b[2]), strike + limit);
+  const refs: [number, string, string][] = lines ? lines.map(([v, t]) => [v, t, css.strike])
+    : [[strike + limit, '+L', css.lim], [strike, 'K', css.strike], [strike - limit, '−L', css.lim]];
+  const lo = Math.min(...bars.map(b => b[3]), ...refs.map(r => r[0])), hi = Math.max(...bars.map(b => b[2]), ...refs.map(r => r[0]));
   const pad = (hi - lo) * 0.04 || 1;
   const y = (v: number) => PT + (1 - (v - (lo - pad)) / (hi - lo + 2 * pad)) * (H - PT - PB);
   // one slot per bar; the candle body takes ~65% of it, at least a hairline
@@ -238,7 +243,6 @@ function Chart({ bars, iv, strike, limit, label }: { bars: Bar[]; iv: Interval; 
   const bw = Math.max(0.8, Math.min(9, slot * 0.65));
   const line = bars.map((b, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(b[4]).toFixed(1)}`).join('');
   const next: Kind = kind === 'candles' ? 'line' : 'candles';
-  const refs: [number, string, string][] = [[strike + limit, '+L', css.lim], [strike, 'K', css.strike], [strike - limit, '−L', css.lim]];
   const h = hover != null ? bars[hover] : null;
   const move = (e: React.PointerEvent<SVGSVGElement>) => {
     const r = e.currentTarget.getBoundingClientRect();

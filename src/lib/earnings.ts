@@ -13,7 +13,10 @@ function ensure(): Promise<void> {
       call_bid double precision, cost double precision, put_iv double precision, call_iv double precision,
       put_oi integer, call_oi integer, hv_now double precision, vol_ratio double precision, n_events integer,
       value_at_earnings double precision, gain_pct double precision, fair_value double precision, edge_pct double precision,
-      rank integer, PRIMARY KEY (run_at, ticker))`).then(() => undefined).catch(e => { ready = null; throw e; });
+      rank integer, PRIMARY KEY (run_at, ticker))`)
+    .then(() => getDb().exec('ALTER TABLE earnings_scans ADD COLUMN IF NOT EXISTS ev_profit double precision'))
+    .then(() => getDb().exec('ALTER TABLE earnings_scans ADD COLUMN IF NOT EXISTS ev_pct double precision'))
+    .then(() => undefined).catch(e => { ready = null; throw e; });
   return ready;
 }
 
@@ -23,7 +26,7 @@ export interface EarningsRow {
   dte: number; sigma10: number; put_strike: number; call_strike: number; put_ask: number; call_ask: number;
   put_bid: number | null; call_bid: number | null; cost: number; put_iv: number; call_iv: number; put_oi: number;
   call_oi: number; hv_now: number; vol_ratio: number; n_events: number; value_at_earnings: number; gain_pct: number;
-  fair_value: number; edge_pct: number; rank: number;
+  fair_value: number; edge_pct: number; rank: number; ev_profit: number | null; ev_pct: number | null;
 }
 
 /** The latest runs (newest first). */
@@ -39,5 +42,5 @@ export async function earningsRows(runAt: string): Promise<EarningsRow[]> {
   return await getDb().prepare(`SELECT run_at, ticker, spot, to_char(earnings_date, 'YYYY-MM-DD') AS earnings_date,
     days_to_earnings, to_char(expiry, 'YYYY-MM-DD') AS expiry, dte, sigma10, put_strike, call_strike, put_ask, call_ask,
     put_bid, call_bid, cost, put_iv, call_iv, put_oi, call_oi, hv_now, vol_ratio, n_events, value_at_earnings, gain_pct,
-    fair_value, edge_pct, rank FROM earnings_scans WHERE run_at = ?::timestamptz ORDER BY rank`).all(runAt) as unknown as EarningsRow[];
+    fair_value, edge_pct, rank, ev_profit, ev_pct FROM earnings_scans WHERE run_at = ?::timestamptz ORDER BY rank`).all(runAt) as unknown as EarningsRow[];
 }
