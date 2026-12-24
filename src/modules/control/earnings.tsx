@@ -99,7 +99,7 @@ function Card({ row: r, bars, iv }: { row: EarningsRow; bars: Bar[]; iv: Interva
         <dt>Beat estimates</dt><dd>{r.beat_pct == null ? '—' : `${r.beat_pct.toFixed(0)}%`} <span className="m-muted">of the last {r.n_reported ?? '—'} earnings</span></dd>
         <dt>Expiry</dt><dd>{day(r.expiry)} <span className="m-muted">({r.dte}d)</span></dd>
         {r.put_strike != null && <><dt>Put</dt><dd>{usd(r.put_strike)} <span className="m-muted">· ask {usd(r.put_ask)} · bid {usd(r.put_bid)} · IV {vol(r.put_iv)} · OI {r.put_oi}</span></dd></>}
-        <dt>Call</dt><dd>{usd(r.call_strike)} <span className="m-muted">· ask {usd(r.call_ask)} · bid {usd(r.call_bid)} · IV {vol(r.call_iv)} · OI {r.call_oi}</span></dd>
+        <dt>Call</dt><dd>{usd(r.call_strike)} <span className="m-muted">· ask {usd(r.call_ask)} · bid {usd(r.call_bid)} · IV {vol(r.call_iv)}{r.call_delta != null && <> · Δ {r.call_delta.toFixed(2)}</>} · OI {r.call_oi}</span></dd>
         <dt>Cost</dt><dd>{usd(r.cost)} <span className="m-muted">· {usd(r.cost * 100, 0)}/{r.put_strike != null ? 'contract pair' : 'contract'}</span></dd>
         <dt>IV ratio</dt><dd>{r.vol_ratio.toFixed(2)}× <span className="m-muted">{r.fair_value != null && <>· put {r.fair_value.toFixed(2)}× · call {r.edge_pct.toFixed(2)}× </>}· {r.n_events} earnings</span></dd>
         <dt>Value day before</dt><dd>{usd(r.value_at_earnings)} <span className="m-muted">· {pct(r.gain_pct)} vs cost · HV {vol(r.hv_now)}</span></dd>
