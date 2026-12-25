@@ -103,7 +103,7 @@ function Card({ row: r, bars, iv }: { row: EarningsRow; bars: Bar[]; iv: Interva
         <dt>Call</dt><dd>{usd(r.call_strike)} <span className="m-muted">· ask {usd(r.call_ask)} · bid {usd(r.call_bid)} · IV {vol(r.call_iv)}{r.call_delta != null && <> · Δ {r.call_delta.toFixed(2)}</>} · OI {r.call_oi}</span></dd>
         <dt>Cost</dt><dd>{usd(r.cost)} <span className="m-muted">· {usd(r.cost * 100, 0)}/{r.put_strike != null ? 'contract pair' : 'contract'}</span></dd>
         <dt>IV ratio</dt><dd>{r.vol_ratio.toFixed(2)}× <span className="m-muted">{r.fair_value != null && <>· put {r.fair_value.toFixed(2)}× · call {r.edge_pct.toFixed(2)}× </>}· {r.n_events} earnings</span></dd>
-        <dt>Value day before</dt><dd>{usd(r.value_at_earnings)} <span className="m-muted">· {pct(r.gain_pct)} vs cost · HV {vol(r.hv_now)}</span></dd>
+        <dt>Value day before</dt><dd>{usd(r.value_at_earnings)} <span className="m-muted">· {pct(r.gain_pct)} vs cost · at value {usd(r.fair_price)}{r.value_iv_only != null && <> · at today&apos;s price {usd(r.value_iv_only)}</>} · HV {vol(r.hv_now)}</span></dd>
         <dt>Expected profit</dt><dd><strong>{usd(r.ev_profit)}</strong> <span className="m-muted">· {usd(r.ev_profit == null ? null : r.ev_profit * 100, 0)}/{r.put_strike != null ? 'contract pair' : 'contract'}</span></dd>
       </dl>
       <Chart bars={bars} iv={iv} strike={r.spot} limit={0} label={r.ticker}
