@@ -16,7 +16,7 @@ function ensure(): Promise<void> {
     await db.exec(`CREATE TABLE IF NOT EXISTS straddle_bars (
       ticker text NOT NULL, day date NOT NULL, open double precision, high double precision, low double precision,
       close double precision, PRIMARY KEY (ticker, day))`);
-    for (const c of ['zone_lo', 'zone_hi', 'zone_peak'])
+    for (const c of ['zone_lo', 'zone_hi', 'zone_share'])
       await db.exec(`ALTER TABLE straddle_scans ADD COLUMN IF NOT EXISTS ${c} double precision`);
   })().catch(e => { ready = null; throw e; });
   return ready;
@@ -27,7 +27,7 @@ export interface ScanRow {
   run_at: string; session: string; ticker: string; spot: number; expiry: string; dte: number; strike: number;
   sum_atm: number; limit_price: number; ev_pct: number; ev_pct_day: number; ev_usd_day: number; touch_pct: number;
   daily_sd: number; vol_basis: string; rank: number;
-  zone_lo: number | null; zone_hi: number | null; zone_peak: number | null;
+  zone_lo: number | null; zone_hi: number | null; zone_share: number | null;
 }
 
 /** The latest runs (newest first). */
@@ -42,7 +42,7 @@ export async function scanRows(runAt: string): Promise<ScanRow[]> {
   await ensure();
   return await getDb().prepare(`SELECT run_at, session, ticker, spot, to_char(expiry, 'YYYY-MM-DD') AS expiry, dte,
     strike, sum_atm, limit_price, ev_pct, ev_pct_day, ev_usd_day, touch_pct, daily_sd, vol_basis, rank,
-    zone_lo, zone_hi, zone_peak
+    zone_lo, zone_hi, zone_share
     FROM straddle_scans WHERE run_at = ?::timestamptz ORDER BY rank`).all(runAt) as unknown as ScanRow[];
 }
 
