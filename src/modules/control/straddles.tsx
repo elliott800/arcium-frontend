@@ -69,6 +69,7 @@ export default function StraddleScanner() {
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [sort, setSort] = useState<SortKey>('ev_pct');
+  const [show, setShow] = useState<'all' | 'lowgex'>('all');
 
   const scan = useJson<{ runs: ScanRun[]; run: ScanRun | null; rows: ScanRow[] }>(
     `/api/admin/straddles${run && run !== 'current' ? `?run=${encodeURIComponent(run)}` : ''}`, 5 * 60000);
@@ -115,12 +116,23 @@ export default function StraddleScanner() {
   const endIso = iso(end);
 
   const current = scan.data?.run;
+  const lowgex = rows.filter(r => r.in_zone).length;
+  const shown = show === 'lowgex' ? rows.filter(r => r.in_zone) : rows;
   return (
     <Page title="GEX Terminal" intro="The scanner's picks at 9:45 and 15:00 New York time. Owner only.">
       {scan.error && <p className="m-error">{scan.error}</p>}
 
       <AccountBar account={trade.data?.account ?? null} sizing={trade.data?.sizing ?? null} onSaved={trade.reload}
         recalc={rc ?? null} recalcPending={recalcPending} />
+      <div className={`m-card ${css.controls}`} role="group" aria-label="Which straddles to show">
+        <div className={css.ctl}>Show
+          <div className={`${css.seg} ${css.big}`} role="radiogroup" aria-label="Show all straddles or only low GEX">
+            {(['all', 'lowgex'] as const).map(k => (
+              <button key={k} type="button" role="radio" aria-checked={show === k} className={show === k ? css.on : ''}
+                onClick={() => setShow(k)}>{k === 'all' ? `All (${rows.length})` : `LOWGEX (${lowgex})`}</button>))}
+          </div>
+        </div>
+      </div>
       <Notice msg={msg} />
 
       <div className={`m-card ${css.controls}`} role="group" aria-label="Scan and chart controls">
@@ -169,7 +181,7 @@ export default function StraddleScanner() {
       </p>
 
       <div className={css.grid}>
-        {rows.map(r => (
+        {shown.map(r => (
           <Card key={r.ticker} row={r} iv={iv} quote={live ? null : liveFor(quotes, r)} liveAt={live ? liveFor(quotes, r)?.quoted_at ?? null : null} depth={quotes.get(qkey(r.ticker, r.expiry, r.strike)) ?? null} bars={resample((bars.data?.[r.ticker] ?? []).filter(b => b[0] <= endIso), iv)}
             sizing={trade.data?.sizing ?? null} equity={trade.data?.account?.equity ?? null} onBuy={buy}
             pending={(trade.data?.orders ?? []).some(o => o.ticker === r.ticker && o.expiry === r.expiry && o.strike === r.strike
@@ -195,8 +207,8 @@ function Card({ row: r, quote: q, liveAt, depth, bars, iv, sizing, equity, onBuy
   onBuy: (r: ScanRow) => void; pending: boolean;
 }) {
   return (
-    <article className={`m-card ${css.card}${r.in_zone === false ? ` ${css.out}` : ''}`}
-      aria-label={`${name(r.ticker)} straddle${r.in_zone === false ? ', outside its GEX zones' : ''}`}>
+    <article className={`m-card ${css.card}${r.in_zone ? ` ${css.flag}` : ''}`}
+      aria-label={`${name(r.ticker)} straddle${r.in_zone ? ', in a low GEX zone' : ''}`}>
       <header className={css.head}>
         <strong className={css.tic}>{name(r.ticker)}</strong>
         <span className="m-muted">{usd(r.spot)}</span>
@@ -206,8 +218,7 @@ function Card({ row: r, quote: q, liveAt, depth, bars, iv, sizing, equity, onBuy
       <dl className={css.kv}>
         <dt>Expiry</dt><dd>{r.expiry} <span className="m-muted">({r.dte}d)</span></dd>
         <dt>Strike</dt><dd>{r.strike}</dd>
-        {r.in_zone === false && <><dt>GEX zone</dt><dd><span className="m-badge bad">strike outside</span> <span className="m-muted">zones {r.zones ? r.zones.replaceAll('-', '–') : 'unavailable'}</span></dd></>}
-        {r.zone_lo != null && r.zone_hi != null && <><dt>GEX zone</dt><dd>{usd(r.zone_lo)} – {usd(r.zone_hi)}<span className="m-muted" title="Density: count / total count of the lookback's opens, highs, lows and closes">{r.zone_density != null && <> · bin {(r.zone_density * 100).toFixed(1)}%</>}{r.zone_share != null && <> · zone {(r.zone_share * 100).toFixed(1)}%</>}</span></dd></>}
+        {r.zone_lo != null && r.zone_hi != null && <><dt>GEX zone</dt><dd><span className="m-badge good">LOW GEX</span> {usd(r.zone_lo)} – {usd(r.zone_hi)}<span className="m-muted" title="Density: count / total count of the lookback's opens, highs, lows and closes">{r.zone_density != null && <> · bin {(r.zone_density * 100).toFixed(1)}%</>}{r.zone_share != null && <> · zone {(r.zone_share * 100).toFixed(1)}%</>}</span></dd></>}
         <dt>Entry</dt><dd>{usd(r.sum_atm)} <span className="m-muted" title="The smaller of the call's and the put's open interest and volume, in thousands of contracts">
           · OI {thou(depth?.min_oi)} · Vol {thou(depth?.min_vol)}</span></dd>
         <dt>Exit</dt><dd>{usd(r.limit_price)}</dd>
@@ -306,7 +317,6 @@ function TradeButton({ row: r, price, live, sizing, equity, onBuy, pending }: {
   const [arm, setArm] = useState(false);
   const qty = contractsFor(price, sizing, equity);
   if (r.ticker.startsWith('^')) return <p className={css.tradeNote}>Index options (VIX) aren&apos;t traded from here.</p>;
-  if (r.in_zone === false) return <p className={css.tradeNote}>Outside its GEX zones: not offered.</p>;
   if (pending) return <p className={css.tradeNote}>An entry for this straddle is waiting; see Orders below.</p>;
   if (qty < 1) return <p className={css.tradeNote}>The entry size is below one contract ({usd(price * 100, 0)}).</p>;
   const cost = usd(qty * price * 100, 0);

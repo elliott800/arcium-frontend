@@ -229,10 +229,9 @@ export async function setSizing(s: Sizing): Promise<void> {
 export async function requestOrder(runAt: string, ticker: string, by: string): Promise<StraddleOrder | { error: string }> {
   await ensureTrade();
   const db = getDb();
-  const row = await db.prepare(`SELECT ticker, expiry, strike, sum_atm, limit_price, in_zone FROM straddle_scans
-    WHERE run_at = ?::timestamptz AND ticker = ?`).get(runAt, ticker) as { expiry: string; strike: number; sum_atm: number; limit_price: number; in_zone: boolean | null } | undefined;
+  const row = await db.prepare(`SELECT ticker, expiry, strike, sum_atm, limit_price FROM straddle_scans
+    WHERE run_at = ?::timestamptz AND ticker = ?`).get(runAt, ticker) as { expiry: string; strike: number; sum_atm: number; limit_price: number } | undefined;
   if (!row) return { error: 'That scan row was not found.' };
-  if (row.in_zone === false) return { error: 'That straddle is outside its GEX zones.' };
   if (ticker.startsWith('^')) return { error: 'Index options (VIX) are not traded from the panel.' };
   const open = await db.prepare(`SELECT 1 FROM straddle_orders WHERE ticker = ? AND expiry = ?::date AND strike = ?
     AND status IN ('requested', 'entry_open')`).get(ticker, row.expiry, row.strike);

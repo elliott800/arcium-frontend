@@ -19,7 +19,6 @@
 .grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); align-items: start; }
 .card { display: flex; flex-direction: column; gap: 8px; }
 .card.card.card { border: 1px solid var(--line-strong); box-shadow: 0 1px 3px color-mix(in srgb, var(--text) 12%, transparent); }
-.card.card.card.out { border: 2px solid var(--bad); box-shadow: 0 0 0 3px color-mix(in srgb, var(--bad) 18%, transparent); }
 .card.card.card.flag { border: 2px solid var(--good); box-shadow: 0 0 0 3px color-mix(in srgb, var(--good) 18%, transparent); }
 .head { display: flex; align-items: baseline; gap: 8px; }
 .head :global(.m-badge) { margin-left: auto; }
