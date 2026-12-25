@@ -205,6 +205,7 @@ function Card({ row: r, quote: q, liveAt, depth, bars, iv, sizing, equity, onBuy
       <dl className={css.kv}>
         <dt>Expiry</dt><dd>{r.expiry} <span className="m-muted">({r.dte}d)</span></dd>
         <dt>Strike</dt><dd>{r.strike}</dd>
+        {r.zone_lo != null && r.zone_hi != null && <><dt>GEX zone</dt><dd>{usd(r.zone_lo)} – {usd(r.zone_hi)}{r.zone_peak != null && <span className="m-muted"> · density {(r.zone_peak * 100).toFixed(0)}%</span>}</dd></>}
         <dt>Entry</dt><dd>{usd(r.sum_atm)} <span className="m-muted" title="The smaller of the call's and the put's open interest and volume, in thousands of contracts">
           · OI {thou(depth?.min_oi)} · Vol {thou(depth?.min_vol)}</span></dd>
         <dt>Exit</dt><dd>{usd(r.limit_price)}</dd>
@@ -216,7 +217,8 @@ function Card({ row: r, quote: q, liveAt, depth, bars, iv, sizing, equity, onBuy
           <dt>EV now</dt><dd>{pct(q.ev_pct)} <span className="m-muted">· {pct(q.ev_pct_day, 2)}/day · {usd(q.ev_usd_day)}/contract/day</span></dd>
           {q.spot != null && <><dt>Spot now</dt><dd>{usd(q.spot)}</dd></>}
         </dl>)}
-      <Chart bars={bars} iv={iv} strike={r.strike} limit={r.limit_price} label={name(r.ticker)} />
+      <Chart bars={bars} iv={iv} strike={r.strike} limit={r.limit_price} label={name(r.ticker)}
+        zone={r.zone_lo != null && r.zone_hi != null ? [r.zone_lo, r.zone_hi] : undefined} />
       <TradeButton row={r} price={q?.sum_ask ?? r.sum_atm} live={!!q || !!liveAt} sizing={sizing} equity={equity} onBuy={onBuy} pending={pending} />
     </article>
   );
@@ -226,8 +228,8 @@ function Card({ row: r, quote: q, liveAt, depth, bars, iv, sizing, equity, onBuy
 const W = 320, H = 164, PL = 4, PR = 52, PT = 28, PB = 20;     // PT leaves the top strip for the toggle
 type Kind = 'candles' | 'line';
 /** refs: the reference lines (value, label); the default is strike, strike + limit and strike - limit. */
-export function Chart({ bars, iv, strike, limit, label, refs: lines }: {
-  bars: Bar[]; iv: Interval; strike: number; limit: number; label: string; refs?: [number, string][];
+export function Chart({ bars, iv, strike, limit, label, refs: lines, zone }: {
+  bars: Bar[]; iv: Interval; strike: number; limit: number; label: string; refs?: [number, string][]; zone?: [number, number];
 }) {
   const [hover, setHover] = useState<number | null>(null);
   const [kind, setKind] = useState<Kind>('candles');
@@ -259,6 +261,7 @@ export function Chart({ bars, iv, strike, limit, label, refs: lines }: {
       </button>
       <svg viewBox={`0 0 ${W} ${H}`} className={css.svg} role="img" onPointerMove={move} onPointerLeave={() => setHover(null)}
         aria-label={`${label}: ${bars.length} ${iv === 'D' ? 'daily' : iv === 'W' ? 'weekly' : 'monthly'} ${kind === 'candles' ? 'candles' : 'closes'} from ${bars[0][0]} to ${bars[bars.length - 1][0]}, last ${bars[bars.length - 1][4]}`}>
+        {zone && <rect x={PL} width={W - PL - PR} y={y(zone[1])} height={Math.max(1, y(zone[0]) - y(zone[1]))} className={css.zone}><title>GEX zone</title></rect>}
         {refs.map(([v, t, c]) => (
           <g key={t}>
             <line x1={PL} x2={W - PR} y1={y(v)} y2={y(v)} className={c} />
