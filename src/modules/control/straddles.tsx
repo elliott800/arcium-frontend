@@ -205,7 +205,7 @@ function Card({ row: r, quote: q, liveAt, depth, bars, iv, sizing, equity, onBuy
       <dl className={css.kv}>
         <dt>Expiry</dt><dd>{r.expiry} <span className="m-muted">({r.dte}d)</span></dd>
         <dt>Strike</dt><dd>{r.strike}</dd>
-        {r.zone_lo != null && r.zone_hi != null && <><dt>GEX zone</dt><dd>{usd(r.zone_lo)} – {usd(r.zone_hi)}{r.zone_share != null && <span className="m-muted" title="Share of the lookback's opens, highs, lows and closes inside the zone"> · {(r.zone_share * 100).toFixed(1)}% of prices</span>}</dd></>}
+        {r.zone_lo != null && r.zone_hi != null && <><dt>GEX zone</dt><dd>{usd(r.zone_lo)} – {usd(r.zone_hi)}<span className="m-muted" title="Density: count / total count of the lookback's opens, highs, lows and closes">{r.zone_density != null && <> · bin {(r.zone_density * 100).toFixed(1)}%</>}{r.zone_share != null && <> · zone {(r.zone_share * 100).toFixed(1)}%</>}</span></dd></>}
         <dt>Entry</dt><dd>{usd(r.sum_atm)} <span className="m-muted" title="The smaller of the call's and the put's open interest and volume, in thousands of contracts">
           · OI {thou(depth?.min_oi)} · Vol {thou(depth?.min_vol)}</span></dd>
         <dt>Exit</dt><dd>{usd(r.limit_price)}</dd>
