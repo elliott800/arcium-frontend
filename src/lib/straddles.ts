@@ -18,6 +18,8 @@ function ensure(): Promise<void> {
       close double precision, PRIMARY KEY (ticker, day))`);
     for (const c of ['zone_lo', 'zone_hi', 'zone_share', 'zone_density'])
       await db.exec(`ALTER TABLE straddle_scans ADD COLUMN IF NOT EXISTS ${c} double precision`);
+    await db.exec(`ALTER TABLE straddle_scans ADD COLUMN IF NOT EXISTS in_zone boolean`);
+    await db.exec(`ALTER TABLE straddle_scans ADD COLUMN IF NOT EXISTS zones text`);
   })().catch(e => { ready = null; throw e; });
   return ready;
 }
@@ -27,7 +29,7 @@ export interface ScanRow {
   run_at: string; session: string; ticker: string; spot: number; expiry: string; dte: number; strike: number;
   sum_atm: number; limit_price: number; ev_pct: number; ev_pct_day: number; ev_usd_day: number; touch_pct: number;
   daily_sd: number; vol_basis: string; rank: number;
-  zone_lo: number | null; zone_hi: number | null; zone_share: number | null; zone_density: number | null;
+  zone_lo: number | null; zone_hi: number | null; zone_share: number | null; zone_density: number | null; in_zone: boolean | null; zones: string | null;
 }
 
 /** The latest runs (newest first). */
@@ -42,7 +44,7 @@ export async function scanRows(runAt: string): Promise<ScanRow[]> {
   await ensure();
   return await getDb().prepare(`SELECT run_at, session, ticker, spot, to_char(expiry, 'YYYY-MM-DD') AS expiry, dte,
     strike, sum_atm, limit_price, ev_pct, ev_pct_day, ev_usd_day, touch_pct, daily_sd, vol_basis, rank,
-    zone_lo, zone_hi, zone_share, zone_density
+    zone_lo, zone_hi, zone_share, zone_density, in_zone, zones
     FROM straddle_scans WHERE run_at = ?::timestamptz ORDER BY rank`).all(runAt) as unknown as ScanRow[];
 }
 
@@ -227,9 +229,10 @@ export async function setSizing(s: Sizing): Promise<void> {
 export async function requestOrder(runAt: string, ticker: string, by: string): Promise<StraddleOrder | { error: string }> {
   await ensureTrade();
   const db = getDb();
-  const row = await db.prepare(`SELECT ticker, expiry, strike, sum_atm, limit_price FROM straddle_scans
-    WHERE run_at = ?::timestamptz AND ticker = ?`).get(runAt, ticker) as { expiry: string; strike: number; sum_atm: number; limit_price: number } | undefined;
+  const row = await db.prepare(`SELECT ticker, expiry, strike, sum_atm, limit_price, in_zone FROM straddle_scans
+    WHERE run_at = ?::timestamptz AND ticker = ?`).get(runAt, ticker) as { expiry: string; strike: number; sum_atm: number; limit_price: number; in_zone: boolean | null } | undefined;
   if (!row) return { error: 'That scan row was not found.' };
+  if (row.in_zone === false) return { error: 'That straddle is outside its GEX zones.' };
   if (ticker.startsWith('^')) return { error: 'Index options (VIX) are not traded from the panel.' };
   const open = await db.prepare(`SELECT 1 FROM straddle_orders WHERE ticker = ? AND expiry = ?::date AND strike = ?
     AND status IN ('requested', 'entry_open')`).get(ticker, row.expiry, row.strike);

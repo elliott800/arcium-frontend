@@ -195,7 +195,8 @@ function Card({ row: r, quote: q, liveAt, depth, bars, iv, sizing, equity, onBuy
   onBuy: (r: ScanRow) => void; pending: boolean;
 }) {
   return (
-    <article className={`m-card ${css.card}`} aria-label={`${name(r.ticker)} straddle`}>
+    <article className={`m-card ${css.card}${r.in_zone === false ? ` ${css.out}` : ''}`}
+      aria-label={`${name(r.ticker)} straddle${r.in_zone === false ? ', outside its GEX zones' : ''}`}>
       <header className={css.head}>
         <strong className={css.tic}>{name(r.ticker)}</strong>
         <span className="m-muted">{usd(r.spot)}</span>
@@ -205,6 +206,7 @@ function Card({ row: r, quote: q, liveAt, depth, bars, iv, sizing, equity, onBuy
       <dl className={css.kv}>
         <dt>Expiry</dt><dd>{r.expiry} <span className="m-muted">({r.dte}d)</span></dd>
         <dt>Strike</dt><dd>{r.strike}</dd>
+        {r.in_zone === false && <><dt>GEX zone</dt><dd><span className="m-badge bad">strike outside</span> <span className="m-muted">zones {r.zones ? r.zones.replaceAll('-', '–') : 'unavailable'}</span></dd></>}
         {r.zone_lo != null && r.zone_hi != null && <><dt>GEX zone</dt><dd>{usd(r.zone_lo)} – {usd(r.zone_hi)}<span className="m-muted" title="Density: count / total count of the lookback's opens, highs, lows and closes">{r.zone_density != null && <> · bin {(r.zone_density * 100).toFixed(1)}%</>}{r.zone_share != null && <> · zone {(r.zone_share * 100).toFixed(1)}%</>}</span></dd></>}
         <dt>Entry</dt><dd>{usd(r.sum_atm)} <span className="m-muted" title="The smaller of the call's and the put's open interest and volume, in thousands of contracts">
           · OI {thou(depth?.min_oi)} · Vol {thou(depth?.min_vol)}</span></dd>
@@ -304,6 +306,7 @@ function TradeButton({ row: r, price, live, sizing, equity, onBuy, pending }: {
   const [arm, setArm] = useState(false);
   const qty = contractsFor(price, sizing, equity);
   if (r.ticker.startsWith('^')) return <p className={css.tradeNote}>Index options (VIX) aren&apos;t traded from here.</p>;
+  if (r.in_zone === false) return <p className={css.tradeNote}>Outside its GEX zones: not offered.</p>;
   if (pending) return <p className={css.tradeNote}>An entry for this straddle is waiting; see Orders below.</p>;
   if (qty < 1) return <p className={css.tradeNote}>The entry size is below one contract ({usd(price * 100, 0)}).</p>;
   const cost = usd(qty * price * 100, 0);
