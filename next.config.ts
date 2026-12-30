@@ -5,7 +5,7 @@ import type { NextConfig } from 'next';
 // Private panels (GEX and Earnings terminals): src/private/control when the private backend's panels were copied in
 // (at deploy, or scripts/private-panels.mjs), else the placeholders in src/private-stub/control. Never committed here.
 const PANELS = fs.existsSync(path.join(process.cwd(), 'src', 'private', 'control')) ? 'private' : 'private-stub';
-const PRIVATE_PANELS: Record<string, string> = Object.fromEntries(['straddles', 'earnings'].map(name =>
+const PRIVATE_PANELS: Record<string, string> = Object.fromEntries(['straddles', 'earnings', 'positions'].map(name =>
   [`@private-panels/${name}`, `./src/${PANELS}/control/${name}.tsx`]));
 
 const nextConfig: NextConfig = {

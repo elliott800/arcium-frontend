@@ -11,6 +11,7 @@
 // The Arcium controller drop-down picks the machine (one the account may use) whose engines are listed. New engine
 // (the owner) creates one for a silo on that machine: the hangar_create command (controller/scripts/hangar_create.py)
 // deploys a backend v2 engine from the frozen engine, or adds a v1 silo's engines to the launcher's list.
+import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Notice, Page, ago, useJson } from '@/ui/kit';
 
@@ -22,6 +23,8 @@ import EnginePortfolio, { type EngineConfig, type EngineModel } from '@/legacy/f
 import ModelFavoritesPanel from '@/legacy/factory/ModelFavoritesPanel';
 import WatchlistPanel from '@/legacy/factory/WatchlistPanel';
 import '@/legacy/factory/portfolio.css';
+// an engine's positions and orders (owner only): a private panel, loaded from the private backend at deploy
+const EnginePositions = dynamic(() => import('@private-panels/positions'), { ssr: false });
 
 type Kind = 'sim' | 'live';
 interface Point { cycle_time: string; equity: number | null; balance: number | null }
@@ -731,6 +734,7 @@ function EngineDetail({ e, control, send, onBack, links }: {
         <NavChart points={nav?.equityCurve ?? []} oosStart={kind === 'sim' ? e.v2?.oos_start : null} title={e.engine ?? e.silo} simulated={kind === 'sim'} bench={qqq} />
       </section>
 
+      {e.v2 && control && kind === 'live' && <EnginePositions machine={e.machine} engine={e.engine ?? e.silo} />}
       {e.v2 && <EngineComponents e={e} />}
       {e.v2 && (
         <p className="m-muted" style={{ margin: 0, fontSize: 12.5 }}>

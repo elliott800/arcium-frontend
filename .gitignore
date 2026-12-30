@@ -88,3 +88,5 @@ __pycache__/
 /src/private/
 /src/app/api/admin/straddles/
 /src/app/api/admin/earnings/
+/src/app/api/admin/engine-positions/
+/src/app/api/machine/engine-positions/
