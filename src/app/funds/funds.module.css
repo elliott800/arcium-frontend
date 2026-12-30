@@ -1,0 +1,99 @@
+/* /funds: Arcium Engine Funds. Colours come from the public theme (theme.module.css custom properties). */
+.page { max-width: 820px; margin: 0 auto; padding: 8px 16px 48px; }
+.title { font-size: 28px; margin: 8px 0 6px; }
+.intro { color: var(--muted, #5c677d); line-height: 1.5; margin: 0 0 20px; }
+.empty { color: var(--muted, #5c677d); }
+
+.fund { background: var(--surface, #fff); border: 1px solid var(--line, var(--border, #c4cbd5)); border-radius: var(--radius, 10px); padding: 18px; margin-bottom: 20px; }
+.fundHead { display: flex; align-items: center; justify-content: flex-start; gap: 16px; flex-wrap: wrap; }
+.fundName { font-size: 20px; margin: 0; }
+.sub { color: var(--muted, #5c677d); font-size: 13px; margin: 8px 0 4px; }
+
+.toggle { display: inline-flex; border: 1px solid var(--line, var(--border, #c4cbd5)); border-radius: 8px; overflow: hidden; }
+.toggle button { background: transparent; color: var(--ink, var(--text, #15181d)); border: 0; padding: 6px 14px; font: inherit; cursor: pointer; }
+.toggle button + button { border-left: 1px solid var(--line, var(--border, #c4cbd5)); }
+.toggle button.on { background: var(--accent, #0D9FD8); color: var(--accent-ink, #fff); }
+.toggle button:focus-visible { outline: 2px solid var(--accent, #0D9FD8); outline-offset: -2px; }
+
+.simBanner { margin-top: 12px; padding: 8px 12px; border: 1px dashed var(--muted, #5c677d); border-radius: 8px; font-weight: 600; font-size: 14px; }
+
+.chartWrap { position: relative; }
+.chart { width: 100%; height: auto; display: block; touch-action: none; }
+.grid { stroke: var(--line, var(--border, #c4cbd5)); stroke-width: 1; opacity: 0.6; }
+.tick { fill: var(--muted, #5c677d); font-size: 11px; }
+.line { fill: none; stroke: var(--accent, #0D9FD8); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.area { fill: var(--accent, #0D9FD8); opacity: .08; stroke: none; }
+.cross { stroke: var(--muted, #5c677d); stroke-width: 1; }
+.dot { fill: var(--accent, #0D9FD8); stroke: var(--surface, #fff); stroke-width: 2; }
+.tip { position: absolute; transform: translate(-50%, calc(-100% - 12px)); pointer-events: none; background: var(--surface, #fff);
+  border: 1px solid var(--line, var(--border, #c4cbd5)); border-radius: 6px; padding: 4px 8px; font-size: 12px; white-space: nowrap;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12); }
+.tipDay { color: var(--muted, #5c677d); }
+.tipVal { color: var(--ink, var(--text, #15181d)); font-weight: 600; }
+
+.tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 12px; }
+@media (max-width: 560px) { .tiles { grid-template-columns: repeat(2, 1fr); } }
+.tile { border: 1px solid var(--line, var(--border, #c4cbd5)); border-radius: 8px; padding: 10px 12px; }
+.tileK { color: var(--muted, #5c677d); font-size: 12px; }
+.tileV { color: var(--ink, var(--text, #15181d)); font-size: 20px; font-weight: 600; margin-top: 2px; font-variant-numeric: tabular-nums; }
+
+.table { margin-top: 12px; font-size: 13px; }
+.table summary { cursor: pointer; color: var(--muted, #5c677d); }
+.table table { border-collapse: collapse; margin-top: 8px; max-height: 300px; }
+.table th, .table td { text-align: right; padding: 2px 12px; border-bottom: 1px solid var(--line, var(--border, #c4cbd5)); font-variant-numeric: tabular-nums; }
+.table th:first-child, .table td:first-child { text-align: left; }
+.view { color: var(--ink, var(--text, #15181d)); }
+
+.gridV { stroke: #f0f2f4; }
+.spine { stroke: #374151; stroke-width: 1; }
+.nowLine { stroke: var(--accent, #0D9FD8); stroke-opacity: .7; stroke-dasharray: 5 4; }
+.nowTag { fill: var(--accent, #0D9FD8); }
+.nowText { fill: #fff; font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+/* the benchmark (QQQ) drawn with the fund: orange, thinner, with its own end tag, legend key and stats row */
+.benchLine { fill: none; stroke: #d97706; stroke-width: 1.6; stroke-linejoin: round; }
+.benchTag { fill: #d97706; }
+.tipBench { color: #b45309; font-weight: 600; }
+.legend { display: flex; gap: 18px; flex-wrap: wrap; font-size: 12.5px; color: var(--muted, #5c677d); margin: 4px 0 2px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { display: inline-block; width: 16px; height: 3px; border-radius: 2px; }
+.keyFund { background: var(--accent, #0D9FD8); }
+.keyBench { background: #d97706; }
+.tilesLabel { grid-column: 1 / -1; font-size: 12px; font-weight: 600; color: var(--muted, #5c677d); margin-bottom: -4px; }
+
+/* the funds list: a grid of near-square cards, one per fund, opening its page; and the way back */
+.fundGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
+.fundRow { display: flex; flex-direction: column; gap: 12px; width: 100%; min-height: 200px; text-align: left; background: var(--surface, #fff); border: 1px solid var(--line, var(--border, #c4cbd5));
+  border-radius: 10px; padding: 16px; cursor: pointer; font: inherit; color: inherit; position: relative; }
+.fundRow:hover { border-color: var(--accent, #0D9FD8); box-shadow: 0 1px 6px rgba(13, 159, 216, .12); }
+.fundRowHead { display: flex; flex-direction: column; gap: 2px; padding-right: 56px; }
+.fundRowHead b { font-size: 16px; }
+.fundRowStats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 10px; font-variant-numeric: tabular-nums; font-weight: 600; }
+.fundRowStats span { display: flex; flex-direction: column; gap: 2px; }
+.fundRowStats small { font-weight: 400; font-size: 11.5px; color: var(--muted, #5c677d); }
+.fundRowOpen { position: absolute; top: 14px; right: 16px; font-size: 13px; color: var(--accent, #0D9FD8); }
+.muted { color: var(--muted, #5c677d); font-size: 12.5px; }
+.back { margin-bottom: 12px; font: inherit; font-size: 14px; padding: 6px 12px; border-radius: 8px; cursor: pointer;
+  border: 1px solid var(--line, var(--border, #c4cbd5)); background: var(--surface, #fff); color: inherit; }
+.back:hover { border-color: var(--accent, #0D9FD8); }
+@media (max-width: 560px) { .fundGrid { grid-template-columns: 1fr; } }
+
+/* the live light: green while the fund trades live, red while live trading is off (the word carries it too) */
+.nameLine { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.light { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; padding: 2px 8px 2px 6px;
+  border-radius: 999px; border: 1px solid currentColor; line-height: 1.4; white-space: nowrap; }
+.light i { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.lightOn { color: #15803d; background: #f0fdf4; }
+.lightOn i { box-shadow: 0 0 0 3px rgba(21, 128, 61, .18); }
+.lightOff { color: #b91c1c; background: #fef2f2; }
+.lightFlash i { animation: lightFlash 1s steps(1, end) infinite; }
+@keyframes lightFlash { 50% { opacity: .15; } }
+@media (prefers-reduced-motion: reduce) { .lightFlash i { animation: none; } }
+
+/* a fund card's live results above its simulated ones; the view rate on its page */
+.statBlock { display: grid; gap: 6px; }
+.statLabel { font-size: 11.5px; font-weight: 600; color: var(--muted, #5c677d); }
+.statBlock + .statBlock { border-top: 1px solid var(--line, var(--border, #c4cbd5)); padding-top: 10px; }
+.rateRow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+.rateCap { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted, #5c677d); }
+.rateRow .toggle button { padding: 4px 12px; font-size: 13px; }
