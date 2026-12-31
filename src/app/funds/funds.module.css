@@ -97,3 +97,18 @@
 .rateRow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
 .rateCap { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted, #5c677d); }
 .rateRow .toggle button { padding: 4px 12px; font-size: 13px; }
+
+/* the simulated record's in-sample part (its rules were chosen on those days): violet, out of sample the accent; a dashed
+   split line labelled on both sides, so the colours are never the only cue */
+.lineIs { fill: none; stroke: #7c3aed; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.keyIs { background: #7c3aed; }
+.splitLine { stroke: var(--muted, #5c677d); stroke-width: 1; stroke-dasharray: 4 4; }
+.splitIs, .splitOos { font-size: 11px; font-weight: 600; fill: var(--muted, #5c677d); }
+.tipIs { color: #6d28d9; font-weight: 600; font-size: 11px; }
+.tipOos { color: var(--accent, #0D9FD8); font-weight: 600; font-size: 11px; }
+
+/* the card's last-24-hours live graph */
+.spark { width: 100%; height: 56px; display: block; }
+.sparkLine { fill: none; stroke: var(--accent, #0D9FD8); stroke-width: 2; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.sparkBase { stroke: var(--line, var(--border, #c4cbd5)); stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
+.sparkChg { font-variant-numeric: tabular-nums; color: var(--text, #1f2937); margin-left: 4px; }

@@ -1,5 +1,5 @@
 // API: the public Funds page (owner 2026-12-25). Signed out.
-// GET [?rate=1m|5m|1h|1d|1w] [&fund=NAME] -> { rate, funds: [{ name, live_state, live_on, live: Curve | null, simulated: Curve | null }] }
+// GET [?rate=1m|5m|1h|1d|1w] [&fund=NAME] -> { rate, funds: [{ name, live_state, live_on, oos_start, live_day?, live: Curve | null, simulated: Curve | null }] }
 // rate: the steps the points are shown at (default 1d; the last value of each step, and the record's first value);
 // the stats always come from the whole record. fund: that fund only (its page).
 // live_state (each fund is named after its engine, owner 2026-12-28): 'disconnected' when its engine has no broker
@@ -10,6 +10,10 @@
 //           sharpe, max_drawdown_pct } }
 // Each curve also carries `benchmark`: QQQ (the Nasdaq-100 fund) over the same days, as a growth of 100 with the same
 // stats, from the Data Hub's daily closes (null when the Data Hub cannot be reached).
+// oos_start: the first out-of-sample day of the simulated record (its rules were chosen on the days before it), from
+// the fund machine's hangar report; the page draws the in-sample part in its own colour. A date only.
+// live_day (the list only, no `fund`): the live record's last 24 hours at 5 minutes, rebased to 100 at the window's
+// start, for the small graph on each fund's card (null without a live record in that window).
 // The live record's last 3 days come straight from the engine's NAV (backend_nav: engine, kind, time, NAV only).
 // Performance only: the fund's name and its daily value. Never instruments, positions, orders, rules, models,
 // account IDs or account size (values are rebased to 100).
@@ -89,24 +93,40 @@ function benchmarkOn(days: string[], closes: Close[]) {
 }
 
 type LiveState = 'live' | 'off' | 'disconnected';
+const atUtc = (d: string) => (d.length === 10 ? `${d}T00:00:00Z` : d);
 
 /** Each engine's live state, from the fund machines' hangar reports (fresh ones only) and its broker link. */
-async function liveStates(): Promise<Map<string, LiveState>> {
+async function liveStates(): Promise<{ states: Map<string, LiveState>; oos: Map<string, string> }> {
   const on = new Set<string>(), failing = new Set<string>();
+  const oos = new Map<string, string>();
   let linked = new Set<string>();
   try {
     const rows = await getDb().prepare(
       `SELECT live_status->'hangar' AS hangar FROM machines
        WHERE machine_name = ANY(?) AND live_status_at > now() - interval '10 minutes'`
-    ).all([...FUND_MACHINES]) as { hangar: Record<string, { run?: string; states?: { live?: { state?: string; error?: string | null } } }> | null }[];
+    ).all([...FUND_MACHINES]) as { hangar: Record<string, { run?: string; oos_start?: string | null; states?: { live?: { state?: string; error?: string | null } } }> | null }[];
     for (const r of rows) for (const [engine, h] of Object.entries(r.hangar ?? {})) {
+      if (typeof h?.oos_start === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(h.oos_start)) oos.set(engine, h.oos_start);
       if (h?.states?.live?.error) failing.add(engine);
       else if (h?.run === 'live' && h.states?.live?.state === 'running') on.add(engine);
     }
     linked = await linkedEngines([...FUND_MACHINES]);
   } catch { /* no report or links: every light shows not connected */ }
-  return new Map<string, LiveState>([...new Set([...on, ...failing, ...linked])].map(e =>
+  const states = new Map<string, LiveState>([...new Set([...on, ...failing, ...linked])].map(e =>
     [e, !linked.has(e) || failing.has(e) ? 'disconnected' : on.has(e) ? 'live' : 'off']));
+  return { states, oos };
+}
+
+/** The live record's last 24 hours at 5 minutes, rebased to 100 at the window's start (the card's small graph). */
+function lastDay(rows: Row[]) {
+  const live = rows.filter(r => Number.isFinite(r.nav) && r.nav > 0);
+  if (live.length < 2) return null;
+  const end = Date.parse(atUtc(live[live.length - 1].day));
+  const day = live.filter(r => Date.parse(atUtc(r.day)) >= end - 864e5);
+  if (day.length < 2) return null;
+  const pts = atRate(day, '5m');
+  const base = pts[0].nav;
+  return pts.map(r => ({ day: r.day, value: Math.round((r.nav / base) * 100 * 1000) / 1000 }));
 }
 
 /** The live record with its last 3 days by the minute, read as it happens from the engine's own NAV (backend_nav, NAV
@@ -126,7 +146,7 @@ export async function GET(req: Request) {
   const rate: Rate = (RATES as string[]).includes(q.get('rate') ?? '') ? q.get('rate') as Rate : '1d';
   const only = q.get('fund');
   const synced = (await getFundPerformance()).filter(r => !only || r.fund_name === only);
-  const live = await liveStates();
+  const { states: live, oos } = await liveStates();
   const names = [...new Set(synced.map(r => r.fund_name))].sort();
   const rows = await withFreshLive(synced, names);
   let closes: Close[] = [];
@@ -136,6 +156,8 @@ export async function GET(req: Request) {
   const withBench = (c: ReturnType<typeof curve>) => (c ? { ...c, benchmark: benchmarkOn(c.points.map(p => p.day), closes) } : null);
   const funds = names.map(name => ({
     name,
+    oos_start: oos.get(name) ?? null,
+    ...(only ? {} : { live_day: lastDay(rows.filter(r => r.fund_name === name && r.kind === 'live')) }),
     live_state: live.get(name) ?? 'disconnected',
     live_on: live.get(name) === 'live',
     live: withBench(curve(rows.filter(r => r.fund_name === name && r.kind === 'live'), rate)),

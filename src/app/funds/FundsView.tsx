@@ -12,7 +12,8 @@ type Stats = { start: string; end: string; days: number; total_return_pct: numbe
 type Bench = { symbol: string; points: Point[]; stats: Stats };
 type Curve = { points: Point[]; stats: Stats; benchmark?: Bench | null };
 type LiveState = 'live' | 'off' | 'disconnected';
-type Fund = { name: string; live_state?: LiveState; live_on?: boolean; live: Curve | null; simulated: Curve | null };
+type Fund = { name: string; live_state?: LiveState; live_on?: boolean; oos_start?: string | null; live_day?: Point[] | null;
+  live: Curve | null; simulated: Curve | null };
 type View = 'live' | 'simulated';
 type Rate = '1m' | '5m' | '1h' | '1d' | '1w';
 
@@ -29,17 +30,18 @@ function LiveLight({ state }: { state?: LiveState }) {
   const l = LIGHT[state ?? 'disconnected'];
   return <span className={`${s.light} ${l.cls}`} role="status" title={l.title}><i aria-hidden />{l.word}</span>;
 }
+const prevDay = (d: string) => new Date(Date.parse(`${d}T00:00:00Z`) - 864e5).toISOString().slice(0, 10);
 const pct = (x: number | null) => (x == null ? '—' : `${x > 0 ? '+' : ''}${x.toFixed(1)}%`);
 // a point's day: 'YYYY-MM-DD', or 'YYYY-MM-DDTHH:00Z' for a live hourly point (shown with its time, in UTC)
 const atOf = (d: string) => (d.length === 10 ? `${d}T00:00:00Z` : d);
 const fmtDay = (d: string) => new Date(atOf(d)).toLocaleString(undefined, { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC',
   ...(d.length > 10 ? { hour: 'numeric', minute: '2-digit', timeZoneName: 'short' } : {}) });
 
-function Chart({ points, simulated, bench }: { points: Point[]; simulated: boolean; bench?: Bench | null }) {
+function Chart({ points, simulated, bench, oosStart }: { points: Point[]; simulated: boolean; bench?: Bench | null; oosStart?: string | null }) {
   const W = 720, H = 300, L = 48, R = 58, T = 12, B = 28;
   const ref = useRef<SVGSVGElement>(null);
   const [hover, setHover] = useState<number | null>(null);
-  const { xs, ys, yTicks, xTicks, path, area, log, bPath, bY, bAt } = useMemo(() => {
+  const { xs, ys, yTicks, xTicks, area, log, bPath, bY, bAt, cut, isPath, oosPath, cutX } = useMemo(() => {
     const t0 = Date.parse(points[0].day), t1 = Date.parse(points[points.length - 1].day);
     const bAt = new Map((bench?.points ?? []).map(p => [p.day, p.value]));
     const vals = [...points.map(p => p.value), ...bAt.values()];
@@ -87,8 +89,14 @@ function Chart({ points, simulated, bench }: { points: Point[]; simulated: boole
     const bp = (bench?.points ?? []);
     const bPath = bp.map((p, i) => `${i ? 'L' : 'M'}${x(p.day).toFixed(1)},${y(p.value).toFixed(1)}`).join('');
     const bY = bp.length ? y(bp[bp.length - 1].value) : null;
-    return { xs, ys, yTicks, xTicks, path, area, log, bPath, bY, bAt };
-  }, [points, bench]);
+    // the simulated record's in-sample days (its rules were chosen on them) drawn in their own colour, out of sample after
+    const cut = oosStart ? points.findIndex(p => p.day.slice(0, 10) >= oosStart) : -1;
+    const seg = (a: number, b: number) => xs.slice(a, b).map((px, i) => `${i ? 'L' : 'M'}${px.toFixed(1)},${ys[a + i].toFixed(1)}`).join('');
+    const isPath = cut > 0 ? seg(0, cut + 1) : '';
+    const oosPath = cut > 0 ? seg(cut, xs.length) : path;
+    const cutX = cut > 0 ? xs[cut] : null;
+    return { xs, ys, yTicks, xTicks, path, area, log, bPath, bY, bAt, cut, isPath, oosPath, cutX };
+  }, [points, bench, oosStart]);
 
   function move(e: React.PointerEvent<SVGSVGElement>) {
     const box = ref.current?.getBoundingClientRect();
@@ -120,7 +128,13 @@ function Chart({ points, simulated, bench }: { points: Point[]; simulated: boole
         {log && <text x={L + 6} y={T + 10} className={s.tick}>log scale</text>}
         <path d={area} className={s.area} />
         {bPath && <path d={bPath} className={s.benchLine} />}
-        <path d={path} className={s.line} />
+        {isPath && <path d={isPath} className={s.lineIs} />}
+        <path d={oosPath} className={s.line} />
+        {cutX != null && <>
+          <line x1={cutX} x2={cutX} y1={T} y2={H - B} className={s.splitLine} />
+          <text x={cutX - 6} y={T + 10} className={s.splitIs} textAnchor="end">In sample</text>
+          <text x={cutX + 6} y={T + 10} className={s.splitOos}>Out of sample</text>
+        </>}
         <line x1={L} x2={W - R} y1={ys[ys.length - 1]} y2={ys[ys.length - 1]} className={s.nowLine} />
         <rect x={W - R + 4} y={ys[ys.length - 1] - 10} width={R - 6} height={20} rx={4} className={s.nowTag} />
         {bench && bY != null && Math.abs(bY - ys[ys.length - 1]) > 18 && <>
@@ -142,6 +156,7 @@ function Chart({ points, simulated, bench }: { points: Point[]; simulated: boole
       {h && (
         <div className={s.tip} style={{ left: `${(h.x / W) * 100}%`, top: `${(h.y / H) * 100}%` }}>
           <div className={s.tipDay}>{fmtDay(h.p.day)}</div>
+          {cut > 0 && hover != null && <div className={hover < cut ? s.tipIs : s.tipOos}>{hover < cut ? 'In sample' : 'Out of sample'}</div>}
           <div className={s.tipVal}>{h.p.value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
           {bench && bAt.get(h.p.day) != null && <div className={s.tipBench}>{bench.symbol} {bAt.get(h.p.day)!.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>}
         </div>
@@ -181,13 +196,39 @@ function StatLine({ c, label }: { c: Curve; label: string }) {
   );
 }
 
-/** A fund's card in the list: name, live light, its live results (when it has a live record) above its simulated. */
+/** The card's small graph: the live record's last 24 hours (100 = its value 24 hours ago), with the change over them. */
+function DaySpark({ points }: { points: Point[] }) {
+  const W = 240, H = 56, P = 3;
+  const vals = points.map(p => p.value);
+  let lo = Math.min(...vals), hi = Math.max(...vals);
+  const mid = (hi + lo) / 2, half = Math.max((hi - lo) / 2, 0.02);   // at least ±0.02%: tiny moves stay small
+  lo = mid - half; hi = mid + half;
+  const t0 = Date.parse(atOf(points[0].day)), t1 = Math.max(t0 + 1, Date.parse(atOf(points[points.length - 1].day)));
+  const x = (d: string) => P + ((Date.parse(atOf(d)) - t0) / (t1 - t0)) * (W - 2 * P);
+  const y = (v: number) => P + (1 - (v - lo) / (hi - lo)) * (H - 2 * P);
+  const d = points.map((p, i) => `${i ? 'L' : 'M'}${x(p.day).toFixed(1)},${y(p.value).toFixed(1)}`).join('');
+  const chg = vals[vals.length - 1] - 100;
+  return (
+    <div className={s.statBlock}>
+      <div className={s.statLabel}>Live, last 24 hours <span className={s.sparkChg}>{`${chg > 0 ? '+' : ''}${chg.toFixed(2)}%`}</span></div>
+      <svg className={s.spark} viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img"
+        aria-label={`Live value over the last 24 hours: ${chg > 0 ? 'up' : chg < 0 ? 'down' : 'flat'} ${Math.abs(chg).toFixed(2)}%`}>
+        <line x1={P} x2={W - P} y1={y(100)} y2={y(100)} className={s.sparkBase} />
+        <path d={d} className={s.sparkLine} />
+      </svg>
+    </div>
+  );
+}
+
+/** A fund's card in the list: name, live light, its last 24 hours live, its live results (when it has a live record)
+ *  above its simulated. */
 function FundRow({ fund, onOpen }: { fund: Fund; onOpen: () => void }) {
   return (
     <button type="button" className={s.fundRow} onClick={onOpen} aria-label={`Open ${fund.name}`}>
       <div className={s.fundRowHead}>
         <b className={s.nameLine}>{fund.name}<LiveLight state={fund.live_state} /></b>
       </div>
+      {fund.live_day && fund.live_day.length > 1 && <DaySpark points={fund.live_day} />}
       {fund.live
         ? <StatLine c={fund.live} label={`Live since ${fmtDay(fund.live.stats.start)}`} />
         : <div className={s.statBlock}><div className={s.statLabel}>Live</div><div className={s.muted}>No live record yet.</div></div>}
@@ -218,6 +259,9 @@ function FundCard({ fund }: { fund: Fund }) {
   const f = shown?.key === key ? shown.fund : fund;
   const c = view === 'live' ? f.live : f.simulated;
   const pick = (v: View) => { setView(v); setRate(rateFor(v)); };
+  // the simulated record's first out-of-sample day, when it falls inside the record shown
+  const oos = f.oos_start ?? fund.oos_start ?? null;
+  const split = view === 'simulated' && c && oos && c.points[0].day.slice(0, 10) < oos && oos <= c.points[c.points.length - 1].day.slice(0, 10) ? oos : null;
   // no rate finer than the record's own steps: a simulated record is daily, so it offers Daily and Weekly only
   const daily = view === 'simulated' && !!c && c.points.every(p => p.day.length === 10);
   const rates = daily ? RATES.filter(r => r.id === '1d' || r.id === '1w') : RATES;
@@ -248,13 +292,16 @@ function FundCard({ fund }: { fund: Fund }) {
       {c ? (
         <>
           <div className={s.sub}>Indexed: 100 = its value on {fmtDay(c.stats.start)} · to {fmtDay(c.stats.end)}{view === 'live' ? ' · live account' : ''}</div>
-          {c.benchmark && (
+          {(c.benchmark || split) && (
             <div className={s.legend}>
-              <span><i className={s.keyFund} />{fund.name}</span>
-              <span><i className={s.keyBench} />{c.benchmark.symbol} (Nasdaq-100), same dates</span>
+              {split
+                ? <><span title="The days its rules were chosen on"><i className={s.keyIs} />In sample, to {fmtDay(prevDay(split))}</span>
+                    <span><i className={s.keyFund} />Out of sample, from {fmtDay(split)}</span></>
+                : <span><i className={s.keyFund} />{fund.name}</span>}
+              {c.benchmark && <span><i className={s.keyBench} />{c.benchmark.symbol} (Nasdaq-100), same dates</span>}
             </div>
           )}
-          <Chart points={c.points} simulated={view === 'simulated'} bench={c.benchmark} />
+          <Chart points={c.points} simulated={view === 'simulated'} bench={c.benchmark} oosStart={split} />
           <Tiles st={c.stats} label={c.benchmark ? fund.name : undefined} />
           {c.benchmark && <Tiles st={c.benchmark.stats} label={`${c.benchmark.symbol} (Nasdaq-100), same dates`} />}
           <details className={s.table}>
