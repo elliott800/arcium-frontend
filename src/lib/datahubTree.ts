@@ -2,7 +2,8 @@ import 'server-only';
 // The Data Hub's drill tables, built from the hub's tables through each source's map (datahubMap.ts):
 //   Recorder: what the hub is set to record (its hooks), item by item, with each item's rates and state.
 //   Warehouse: what is stored (its series), source by source, with each series' rows and date interval.
-// Instrument items drill type -> form -> instrument; Reference items drill structure -> group -> item.
+// Instrument items drill type -> form -> instrument; Reference items drill structure -> group -> item. The Data Hub's
+// own calculations (structure Stats) sit inside Structured: Structured -> Stats -> group -> item (owner, 2026-12-31).
 // Instrument means a tradable asset (or a spread of tradable assets): its prices, bars and option chains. Everything
 // else a source records about it (statements, filings, order and position books, positioning) is Reference.
 
@@ -83,18 +84,20 @@ function itemOf(h: HookRow, map: SourceMap): { param: string; value: string } {
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-');
 
-interface Placed { cat: DhCategory; l1: string; l2: string; label: string; source: string; map: SourceMap; param: string; value: string }
+interface Placed { cat: DhCategory; l1: string; l2: string; sub?: string; label: string; source: string; map: SourceMap; param: string; value: string }
 
 function place(h: HookRow, map: SourceMap): Placed {
   const { param, value } = itemOf(h, map);
   const label = map.category === 'instrument' ? value.toUpperCase() : value;
   return map.category === 'instrument'
     ? { cat: 'instrument', l1: instrumentType(map, value.toUpperCase()), l2: map.form ?? 'Spot', label, source: h.connection, map, param, value }
-    : { cat: 'reference', l1: map.structure ?? 'Structured', l2: map.group, label, source: h.connection, map, param, value };
+    : map.structure === 'Stats'
+      ? { cat: 'reference', l1: 'Structured', l2: 'Stats', sub: map.group, label, source: h.connection, map, param, value }
+      : { cat: 'reference', l1: map.structure ?? 'Structured', l2: map.group, label, source: h.connection, map, param, value };
 }
 
 function itemTags(p: Placed, rates: string[]): string[] {
-  return [...new Set([p.cat, p.l1.toLowerCase(), p.l2.toLowerCase(), p.source, p.map.key, p.map.format.toLowerCase(),
+  return [...new Set([p.cat, p.l1.toLowerCase(), p.l2.toLowerCase(), ...(p.sub ? [p.sub.toLowerCase()] : []), p.source, p.map.key, p.map.format.toLowerCase(),
     ...p.map.tags, p.label.toLowerCase(), ...rates.map(r => r.toLowerCase())])];
 }
 
@@ -113,22 +116,29 @@ function bySymbol(prefix: string, items: DhNode[]): DhNode[] {
   }).sort((x, y) => x.label.localeCompare(y.label));
 }
 
-/** Groups leaves under two levels (type/form or structure/group), counts and sorts every level; with `symbols`, a
- *  symbol level sits between the group and its data streams (see bySymbol). */
+/** Groups leaves under two levels (type/form or structure/group), counts and sorts every level; a leaf with a `sub`
+ *  gets a third level under its group (Structured -> Stats -> Stock). With `symbols`, a symbol level sits between the
+ *  last group and its data streams (see bySymbol). */
 function nest(prefix: string, leaves: { p: Placed; node: DhNode }[], symbols = false): DhNode[] {
-  const l1 = new Map<string, Map<string, DhNode[]>>();
-  for (const { p, node } of leaves) {
-    const a = l1.get(p.l1) ?? new Map<string, DhNode[]>();
-    a.set(p.l2, [...(a.get(p.l2) ?? []), node]);
-    l1.set(p.l1, a);
+  const l1 = new Map<string, Map<string, { p: Placed; node: DhNode }[]>>();
+  for (const leaf of leaves) {
+    const a = l1.get(leaf.p.l1) ?? new Map<string, { p: Placed; node: DhNode }[]>();
+    a.set(leaf.p.l2, [...(a.get(leaf.p.l2) ?? []), leaf]);
+    l1.set(leaf.p.l1, a);
   }
   const byCount = (x: DhNode, y: DhNode) => y.count - x.count || x.label.localeCompare(y.label);
+  const itemsOf = (id: string, items: DhNode[]) => symbols ? bySymbol(id, items)
+    : items.sort((x, y) => x.label.localeCompare(y.label) || (x.source ?? '').localeCompare(y.source ?? ''));
+  const groupNode = (id: string, label: string, ls: { p: Placed; node: DhNode }[]): DhNode => {
+    const flat = ls.filter(l => !l.p.sub).map(l => l.node);
+    const subs = new Map<string, DhNode[]>();
+    for (const l of ls) if (l.p.sub) subs.set(l.p.sub, [...(subs.get(l.p.sub) ?? []), l.node]);
+    const subNodes = [...subs].map(([c, items]) => ({ id: `${id}/${slug(c)}`, label: c, tags: [c.toLowerCase()], count: items.length,
+      children: itemsOf(`${id}/${slug(c)}`, items) } as DhNode)).sort(byCount);
+    return { id, label, tags: [label.toLowerCase()], count: ls.length, children: [...subNodes, ...itemsOf(id, flat)] } as DhNode;
+  };
   return [...l1].map(([a, groups]) => {
-    const kids = [...groups].map(([b, items]) => ({
-      id: `${prefix}/${slug(a)}/${slug(b)}`, label: b, tags: [b.toLowerCase()], count: items.length,
-      children: symbols ? bySymbol(`${prefix}/${slug(a)}/${slug(b)}`, items)
-        : items.sort((x, y) => x.label.localeCompare(y.label) || (x.source ?? '').localeCompare(y.source ?? '')),
-    })).sort(byCount);
+    const kids = [...groups].map(([b, ls]) => groupNode(`${prefix}/${slug(a)}/${slug(b)}`, b, ls)).sort(byCount);
     return { id: `${prefix}/${slug(a)}`, label: a, tags: [a.toLowerCase()], count: kids.reduce((s, k) => s + k.count, 0), children: kids };
   }).sort(byCount);
 }
