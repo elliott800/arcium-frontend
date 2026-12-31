@@ -56,6 +56,13 @@ export default function SignInPage() {
           </div>
         )}
         <AdminKeySignIn onSignedIn={() => { window.location.href = landing(); }} />
+        {/* the Arcium Alarm phone app (Android APK, served by the www site from the server's downloads folder) */}
+        <div className={t.links} style={{ display: 'block', marginTop: 18 }}>
+          <p style={{ margin: '0 0 8px' }}><b>Arcium Alarm</b> for Android: wakes you a set time before your first Google
+            Calendar event of the day (2 hours by default) and calls bedtime a set time before that (9 hours by default).
+            Your calendar sets the time.</p>
+          <a className={t.btn} href="https://www.arciumsignals.com/download/alarm" download>Download Arcium Alarm (Android)</a>
+        </div>
         <div className={t.links}><Link href="/about">About Arcium Signals</Link></div>
       </AuthCard>
     </Shell>
