@@ -240,6 +240,35 @@ function FundRow({ fund, onOpen }: { fund: Fund; onOpen: () => void }) {
   );
 }
 
+/** The Nasdaq card above the funds: QQQ's stats over the funds' live and simulated windows, as a fund's card shows them. */
+type Nasdaq = { symbol: string; name: string; live: Stats | null; simulated: Stats | null };
+function NasdaqCard({ n }: { n: Nasdaq }) {
+  const line = (st: Stats, label: string) => (
+    <div className={s.statBlock}>
+      <div className={s.statLabel}>{label}</div>
+      <div className={s.fundRowStats}>
+        <span><small>Total return</small>{pct(st.total_return_pct)}</span>
+        <span><small>Annual return</small>{pct(st.cagr_pct)}</span>
+        <span><small>Sharpe ratio</small>{st.sharpe == null ? '—' : st.sharpe.toFixed(2)}</span>
+        <span><small>Max drawdown</small>{pct(st.max_drawdown_pct)}</span>
+      </div>
+    </div>
+  );
+  if (!n.live && !n.simulated) return null;
+  return (
+    <div className={`${s.fundGrid} ${s.nasdaqRow}`}>
+      <section className={s.nasdaqCard} aria-label={`${n.name} stats for comparison`}>
+        <div className={s.fundRowHead}>
+          <b className={s.nameLine}>{n.name}</b>
+          <span className={s.muted}>{n.symbol}, for comparison with the funds</span>
+        </div>
+        {n.live && line(n.live, `Live window, since ${fmtDay(n.live.start)}`)}
+        {n.simulated && line(n.simulated, `Simulated window, ${fmtDay(n.simulated.start)} to ${fmtDay(n.simulated.end)}`)}
+      </section>
+    </div>
+  );
+}
+
 const RATES: { id: Rate; label: string }[] = [{ id: '1m', label: '1 min' }, { id: '5m', label: '5 min' }, { id: '1h', label: 'Hourly' }, { id: '1d', label: 'Daily' }, { id: '1w', label: 'Weekly' }];
 const rateFor = (v: View): Rate => (v === 'live' ? '1m' : '1d');
 
@@ -325,9 +354,10 @@ export default function FundsView() {
   const [funds, setFunds] = useState<Fund[] | null>(null);
   const [error, setError] = useState('');
   const [open, setOpen] = useState<string | null>(null);      // the fund opened from the list (null: the list)
+  const [nasdaq, setNasdaq] = useState<Nasdaq | null>(null);
   useEffect(() => {
     fetch('/api/funds', { cache: 'no-store' }).then(r => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
-      .then(d => setFunds(d.funds ?? [])).catch(e => setError(String(e.message ?? e)));
+      .then(d => { setFunds(d.funds ?? []); setNasdaq(d.nasdaq ?? null); }).catch(e => setError(String(e.message ?? e)));
   }, []);
   return (
     <div className={s.view}>
@@ -342,7 +372,12 @@ export default function FundsView() {
             <button type="button" className={s.back} onClick={() => setOpen(null)}>← All funds</button>
             <FundCard key={f.name} fund={f} />
           </>
-        ) : <div className={s.fundGrid}>{funds.map(x => <FundRow key={x.name} fund={x} onOpen={() => setOpen(x.name)} />)}</div>;
+        ) : (
+          <>
+            {nasdaq && <NasdaqCard n={nasdaq} />}
+            <div className={s.fundGrid}>{funds.map(x => <FundRow key={x.name} fund={x} onOpen={() => setOpen(x.name)} />)}</div>
+          </>
+        );
       })()}
     </div>
   );

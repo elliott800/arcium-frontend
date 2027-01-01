@@ -12,6 +12,8 @@
 // stats, from the Data Hub's daily closes (null when the Data Hub cannot be reached).
 // oos_start: the first out-of-sample day of the simulated record (its rules were chosen on the days before it), from
 // the fund machine's hangar report; the page draws the in-sample part in its own colour. A date only.
+// nasdaq (the list only): { symbol: 'QQQ', name, live, simulated }: QQQ's stats (as a fund's) over the earliest-starting
+// live record and the earliest-starting simulated record, for the Nasdaq card above the funds (null where none).
 // live_day (the list only, no `fund`): the live record's last 24 hours at 5 minutes, rebased to 100 at the window's
 // start, for the small graph on each fund's card (null without a live record in that window).
 // The live record's last 3 days come straight from the engine's NAV (backend_nav: engine, kind, time, NAV only).
@@ -163,5 +165,14 @@ export async function GET(req: Request) {
     live: withBench(curve(rows.filter(r => r.fund_name === name && r.kind === 'live'), rate)),
     simulated: withBench(curve(rows.filter(r => r.fund_name === name && r.kind === 'simulated'), rate)),
   }));
-  return NextResponse.json({ rate, funds }, { headers: { 'Cache-Control': `public, max-age=${rate === '1m' || rate === '5m' ? 15 : 60}` } });
+  // the Nasdaq card on the list (owner, 2026-12-31): QQQ over the longest live and the longest simulated record, with
+  // the same stats as a fund's card, so the funds can be read against it
+  const longest = (k: 'live' | 'simulated') => funds.map(f => f[k]).filter(c => c != null)
+    .sort((x, y) => x!.stats.start.localeCompare(y!.stats.start) || y!.stats.end.localeCompare(x!.stats.end))[0] ?? null;
+  const nasdaq = only ? undefined : {
+    symbol: BENCH, name: 'Nasdaq-100',
+    live: longest('live')?.benchmark?.stats ?? null,
+    simulated: longest('simulated')?.benchmark?.stats ?? null,
+  };
+  return NextResponse.json({ rate, funds, ...(nasdaq ? { nasdaq } : {}) }, { headers: { 'Cache-Control': `public, max-age=${rate === '1m' || rate === '5m' ? 15 : 60}` } });
 }

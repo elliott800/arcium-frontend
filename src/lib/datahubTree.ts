@@ -318,7 +318,8 @@ function byCategory(prefix: string, cat: DhCategory | 'all', leaves: { p: Placed
   }).filter(n => n.count);
 }
 
-/** Warehouse: every stored item, by source (sources with Warehouse access off are left out). */
+/** Warehouse: every stored item, instruments by source and reference data by structure then source (sources with
+ *  Warehouse access off are left out). */
 export async function warehouseTree(cat: DhCategory | 'all', source: string): Promise<DhNode[]> {
   const [hooks, series, access] = await Promise.all([loadHooks(), loadSeries(), warehouseAccess()]);
   const byHook = new Map(hooks.map(h => [h.hook_id, h]));
@@ -335,7 +336,7 @@ export async function warehouseTree(cat: DhCategory | 'all', source: string): Pr
       rows: s.rows, first: s.first, last: s.last });
     items.set(id, it);
   }
-  // source -> (category) -> type/structure -> form/group -> item
+  // Instrument: source -> type -> form -> item; Reference: structure -> source (or Stats) -> group -> item
   const bySource = new Map<string, { p: Placed; node: DhNode }[]>();
   for (const [id, { p, stored }] of items) {
     stored.sort((a, b) => ratesOrder(a.rate ?? '', b.rate ?? '') || a.part.localeCompare(b.part) || a.field.localeCompare(b.field));
@@ -353,9 +354,28 @@ export async function warehouseTree(cat: DhCategory | 'all', source: string): Pr
     const kids = nest(`wh/${c}/${src}`, leaves.filter(l => l.p.cat === c));
     return { id: `wh/${c}/${src}`, label: src, source: src, tags: [src, 'source'], count: kids.reduce((s, k) => s + k.count, 0), children: kids };
   }).filter(n => n.count).sort((a, b) => b.count - a.count);
-  if (cat !== 'all') return sourceNodes(cat);
+  // Reference forks first (owner, 2026-12-31): Structured / Unstructured -> source -> group -> item, and the Data Hub's
+  // own calculations as Structured -> Stats -> group -> item
+  const referenceNodes = (): DhNode[] => {
+    const all = [...bySource.values()].flat().filter(l => l.p.cat === 'reference');
+    const total = (ns: DhNode[]) => ns.reduce((s, k) => s + k.count, 0);
+    return ['Structured', 'Unstructured'].map(st => {
+      const base = `wh/reference/${slug(st)}`;
+      const mine = all.filter(l => l.p.l1 === st);
+      const stats = mine.filter(l => l.p.sub);
+      const statsNode = stats.length ? nest(`${base}/stats`, stats)[0]?.children?.[0] : undefined;   // Structured -> [Stats] -> group
+      const sources = [...new Set(mine.filter(l => !l.p.sub).map(l => l.p.source))].map(src => {
+        const kids = nest(`${base}/${src}`, mine.filter(l => !l.p.sub && l.p.source === src))[0]?.children ?? [];
+        return { id: `${base}/${src}`, label: src, source: src, tags: [src, 'source'], count: total(kids), children: kids } as DhNode;
+      }).filter(n => n.count).sort((a, b) => b.count - a.count);
+      const kids = [...(statsNode ? [statsNode] : []), ...sources];
+      return { id: base, label: st, tags: [st.toLowerCase()], count: total(kids), children: kids } as DhNode;
+    }).filter(n => n.count);
+  };
+  const catNodes = (c: DhCategory) => c === 'reference' ? referenceNodes() : sourceNodes(c);
+  if (cat !== 'all') return catNodes(cat);
   return (['instrument', 'reference'] as const).map(c => {
-    const kids = sourceNodes(c);
+    const kids = catNodes(c);
     return { id: `wh/${c}`, label: c === 'instrument' ? 'Instrument' : 'Reference', tags: [c], count: kids.reduce((s, k) => s + k.count, 0), children: kids };
   }).filter(n => n.count);
 }
