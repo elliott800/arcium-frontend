@@ -240,7 +240,7 @@ function FundRow({ fund, onOpen }: { fund: Fund; onOpen: () => void }) {
   );
 }
 
-/** The Nasdaq card, a narrow column left of the fund cards: QQQ's stats over the funds' live and simulated windows, as a fund's card shows them. */
+/** The Nasdaq card, the first card of the grid (left of the funds, the same size): QQQ's stats over the funds' live and simulated windows, as a fund's card shows them. */
 type Nasdaq = { symbol: string; name: string; live: Stats | null; simulated: Stats | null };
 function NasdaqCard({ n }: { n: Nasdaq }) {
   const line = (st: Stats, label: string) => (
@@ -371,9 +371,9 @@ export default function FundsView() {
             <FundCard key={f.name} fund={f} />
           </>
         ) : (
-          <div className={nasdaq && (nasdaq.live || nasdaq.simulated) ? s.withBench : undefined}>
+          <div className={s.fundGrid}>
             {nasdaq && <NasdaqCard n={nasdaq} />}
-            <div className={s.fundGrid}>{funds.map(x => <FundRow key={x.name} fund={x} onOpen={() => setOpen(x.name)} />)}</div>
+            {funds.map(x => <FundRow key={x.name} fund={x} onOpen={() => setOpen(x.name)} />)}
           </div>
         );
       })()}
