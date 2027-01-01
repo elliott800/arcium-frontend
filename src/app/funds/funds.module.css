@@ -76,9 +76,12 @@
 .back { margin-bottom: 12px; font: inherit; font-size: 14px; padding: 6px 12px; border-radius: 8px; cursor: pointer;
   border: 1px solid var(--line, var(--border, #c4cbd5)); background: var(--surface, #fff); color: inherit; }
 .back:hover { border-color: var(--accent, #0D9FD8); }
-/* the Nasdaq card: one fund card wide, in its own row above the funds; a reference, so not clickable */
-.nasdaqRow { margin-bottom: 14px; }
-.nasdaqCard { display: flex; flex-direction: column; gap: 12px; background: var(--surface-2, #f4f6f9); border: 1px solid var(--line, var(--border, #c4cbd5));
+/* the Nasdaq card: a narrow column at the left of the fund cards (above them on a phone); a reference, so not clickable */
+.withBench { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 14px; align-items: start; }
+/* wider than the page's text (the shared frame is 820px), centred: room for the Nasdaq column and three fund cards */
+.withBench { width: min(1040px, calc(100vw - 32px)); margin-left: 50%; transform: translateX(-50%); }
+@media (max-width: 560px) { .withBench { grid-template-columns: 1fr; } }
+.nasdaqCard { display: flex; flex-direction: column; gap: 12px; min-width: 0; background: var(--surface-2, #f4f6f9); border: 1px solid var(--line, var(--border, #c4cbd5));
   border-radius: 10px; padding: 16px; }
 .nasdaqCard .fundRowHead { padding-right: 0; }
 @media (max-width: 560px) { .fundGrid { grid-template-columns: 1fr; } }

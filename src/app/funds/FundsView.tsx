@@ -240,7 +240,7 @@ function FundRow({ fund, onOpen }: { fund: Fund; onOpen: () => void }) {
   );
 }
 
-/** The Nasdaq card above the funds: QQQ's stats over the funds' live and simulated windows, as a fund's card shows them. */
+/** The Nasdaq card, a narrow column left of the fund cards: QQQ's stats over the funds' live and simulated windows, as a fund's card shows them. */
 type Nasdaq = { symbol: string; name: string; live: Stats | null; simulated: Stats | null };
 function NasdaqCard({ n }: { n: Nasdaq }) {
   const line = (st: Stats, label: string) => (
@@ -256,16 +256,14 @@ function NasdaqCard({ n }: { n: Nasdaq }) {
   );
   if (!n.live && !n.simulated) return null;
   return (
-    <div className={`${s.fundGrid} ${s.nasdaqRow}`}>
-      <section className={s.nasdaqCard} aria-label={`${n.name} stats for comparison`}>
-        <div className={s.fundRowHead}>
-          <b className={s.nameLine}>{n.name}</b>
-          <span className={s.muted}>{n.symbol}, for comparison with the funds</span>
-        </div>
-        {n.live && line(n.live, `Live window, since ${fmtDay(n.live.start)}`)}
-        {n.simulated && line(n.simulated, `Simulated window, ${fmtDay(n.simulated.start)} to ${fmtDay(n.simulated.end)}`)}
-      </section>
-    </div>
+    <section className={s.nasdaqCard} aria-label={`${n.name} stats for comparison`}>
+      <div className={s.fundRowHead}>
+        <b className={s.nameLine}>{n.name}</b>
+        <span className={s.muted}>{n.symbol}, for comparison with the funds</span>
+      </div>
+      {n.live && line(n.live, `Live window, since ${fmtDay(n.live.start)}`)}
+      {n.simulated && line(n.simulated, `Simulated window, ${fmtDay(n.simulated.start)} to ${fmtDay(n.simulated.end)}`)}
+    </section>
   );
 }
 
@@ -373,10 +371,10 @@ export default function FundsView() {
             <FundCard key={f.name} fund={f} />
           </>
         ) : (
-          <>
+          <div className={nasdaq && (nasdaq.live || nasdaq.simulated) ? s.withBench : undefined}>
             {nasdaq && <NasdaqCard n={nasdaq} />}
             <div className={s.fundGrid}>{funds.map(x => <FundRow key={x.name} fund={x} onOpen={() => setOpen(x.name)} />)}</div>
-          </>
+          </div>
         );
       })()}
     </div>
