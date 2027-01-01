@@ -196,8 +196,8 @@ function StatLine({ c, label }: { c: Curve; label: string }) {
   );
 }
 
-/** The card's small graph: the live record's last 24 hours (100 = its value 24 hours ago), with the change over them. */
-function DaySpark({ points }: { points: Point[] }) {
+/** The card's small graph: the last 24 hours (100 = the value 24 hours ago), with the change over them. */
+function DaySpark({ points, label = 'Live, last 24 hours', what = 'Live value', note }: { points: Point[]; label?: string; what?: string; note?: string }) {
   const W = 240, H = 56, P = 3;
   const vals = points.map(p => p.value);
   let lo = Math.min(...vals), hi = Math.max(...vals);
@@ -210,9 +210,9 @@ function DaySpark({ points }: { points: Point[] }) {
   const chg = vals[vals.length - 1] - 100;
   return (
     <div className={s.statBlock}>
-      <div className={s.statLabel}>Live, last 24 hours <span className={s.sparkChg}>{`${chg > 0 ? '+' : ''}${chg.toFixed(2)}%`}</span></div>
+      <div className={s.statLabel} title={note}>{label} <span className={s.sparkChg}>{`${chg > 0 ? '+' : ''}${chg.toFixed(2)}%`}</span></div>
       <svg className={s.spark} viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img"
-        aria-label={`Live value over the last 24 hours: ${chg > 0 ? 'up' : chg < 0 ? 'down' : 'flat'} ${Math.abs(chg).toFixed(2)}%`}>
+        aria-label={`${what} over the last 24 hours: ${chg > 0 ? 'up' : chg < 0 ? 'down' : 'flat'} ${Math.abs(chg).toFixed(2)}%`}>
         <line x1={P} x2={W - P} y1={y(100)} y2={y(100)} className={s.sparkBase} />
         <path d={d} className={s.sparkLine} />
       </svg>
@@ -240,8 +240,9 @@ function FundRow({ fund, onOpen }: { fund: Fund; onOpen: () => void }) {
   );
 }
 
-/** The Nasdaq card, the first card of the grid (left of the funds, the same size): QQQ's stats over the funds' live and simulated windows, as a fund's card shows them. */
-type Nasdaq = { symbol: string; name: string; live: Stats | null; simulated: Stats | null };
+/** The Nasdaq card, the first card of the grid (left of the funds, the same size): QQQ's last 24 hours (its daily close
+ *  held over forex hours, on the funds' own window) and its stats over the funds' live and simulated windows. */
+type Nasdaq = { symbol: string; name: string; live: Stats | null; simulated: Stats | null; day?: Point[] | null };
 function NasdaqCard({ n }: { n: Nasdaq }) {
   const line = (st: Stats, label: string) => (
     <div className={s.statBlock}>
@@ -261,6 +262,8 @@ function NasdaqCard({ n }: { n: Nasdaq }) {
         <b className={s.nameLine}>{n.name}</b>
         <span className={s.muted}>{n.symbol}, for comparison with the funds</span>
       </div>
+      {n.day && n.day.length > 1 && <DaySpark points={n.day} label="Last 24 hours, daily close"
+        what={`${n.symbol}'s daily close, held over forex hours,`} note="Each day's close held over the forex trading hours, on the funds' 24 hours" />}
       {n.live && line(n.live, `Live window, since ${fmtDay(n.live.start)}`)}
       {n.simulated && line(n.simulated, `Simulated window, ${fmtDay(n.simulated.start)} to ${fmtDay(n.simulated.end)}`)}
     </section>
